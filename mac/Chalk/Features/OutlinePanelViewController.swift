@@ -4,8 +4,8 @@ import ChalkKit
 /// The persistent outline panel (⌘K) on the editor column's trailing edge, fed by the surface's
 /// outline pushes. The selection follows the caret's section; a click jumps and leaves the panel
 /// open. A heading with nested items folds from its chevron; folds are kept per document for the
-/// session. A footer shows the document's prose counts. Design:
-/// docs/specs/2026-09-04-outline-panel-design.md.
+/// session. A one-line title sits in the band, on the tab names' line; the list starts on the
+/// chrome floor, level with the Library's. A footer shows the document's prose counts. Design: docs/specs/2026-09-04-outline-panel-design.md.
 final class OutlinePanelViewController: NSViewController {
     /// Jump to a 1-based line.
     var onJump: ((Int) -> Void)?
@@ -25,28 +25,26 @@ final class OutlinePanelViewController: NSViewController {
     /// Any row folds: every title then steps past a chevron column.
     private var hasGutter = false
 
-    private let header = FlippedView()
-    private let eyebrowLabel = NSTextField(labelWithString: "")
-    private let nameLabel = NSTextField(labelWithString: "")
-    private let headerRule = FlippedView()
     private let scrollView = NSScrollView()
     private let tableView = NSTableView()
     private let emptyLabel = NSTextField(labelWithString: "No headings")
     private let edge = FlippedView()
+    private let titleLabel = NSTextField(labelWithString: "Outline")
     private let footerRule = FlippedView()
     private let statsLabel = NSTextField(wrappingLabelWithString: "")
     private var stats: DocumentStats?
 
-    /// The header's distance from the panel's top: up in the band, level with the traffic lights.
-    static let headerTop: CGFloat = 26
-    private static let headerLeading: CGFloat = 22
-    private static let headerTrailing: CGFloat = 16
-    private static let headerGap: CGFloat = 4
-    private static let headerBottom: CGFloat = 10
-    private static let listTop: CGFloat = 6
+    /// The footer text's insets from the panel's sides.
+    private static let textLeading: CGFloat = 22
+    private static let textTrailing: CGFloat = 16
     private static let listSide: CGFloat = 6
+    /// The title's centre line: the tab names' line, level with the traffic lights.
+    private static let titleCenterY: CGFloat = 26.5
+    /// The title shows only when the list starts at least this far down: in full screen the
+    /// list rises into the band, where the title would sit on its first row.
+    private static let titleMinimumListTop: CGFloat = 44
     private static let listBottom: CGFloat = 8
-    static let rowHeight: CGFloat = 32
+    static let rowHeight: CGFloat = ChalkMetrics.sidebarRowHeight
     private static let emptyPadding: CGFloat = 24
     private static let footerPadding: CGFloat = 10
 
@@ -55,8 +53,11 @@ final class OutlinePanelViewController: NSViewController {
     var selectedRowForTesting: Int? { tableView.selectedRow >= 0 ? tableView.selectedRow : nil }
     var isEmptyStateVisibleForTesting: Bool { isViewLoaded && !emptyLabel.isHidden }
     var tableViewForTesting: NSTableView { tableView }
-    var headerFrameForTesting: CGRect { header.frame }
-    var headerDocumentNameForTesting: String { nameLabel.stringValue }
+    var documentNameForTesting: String { documentName }
+    /// The title's frame, nil while it is hidden.
+    var titleFrameForTesting: CGRect? { titleLabel.isHidden ? nil : titleLabel.frame }
+    /// The list's top edge in the panel's coordinates (`outlineListStartsAtTheChromeFloor`).
+    var listTopForTesting: CGFloat { scrollView.frame.minY }
     /// The footer's text, or nil while it is hidden.
     var statsTextForTesting: String? { statsLabel.isHidden ? nil : statsLabel.stringValue }
     /// A row click, as `rowClicked` reads it.
@@ -90,31 +91,16 @@ final class OutlinePanelViewController: NSViewController {
         // without a layer its frame snapped to its final place while its
         // layer-backed children slid in, a dark block one frame ahead.
         view.wantsLayer = true
-        for hairline in [edge, headerRule, footerRule] {
+        for hairline in [edge, footerRule] {
             hairline.wantsLayer = true
             hairline.translatesAutoresizingMaskIntoConstraints = false
         }
         view.addSubview(edge)
 
-        eyebrowLabel.attributedStringValue = NSAttributedString(
-            string: "OUTLINE",
-            attributes: [
-                .font: NSFont.systemFont(ofSize: ChalkMetrics.sidebarCountFontSize, weight: .semibold),
-                .kern: ChalkMetrics.sidebarCountFontSize * 0.08,
-                .foregroundColor: NSColor.chalkTextFaint,
-            ])
-        eyebrowLabel.translatesAutoresizingMaskIntoConstraints = false
-        nameLabel.font = .systemFont(ofSize: ChalkMetrics.sectionHeaderFontSize, weight: .semibold)
-        nameLabel.textColor = .chalkChromeFg
-        nameLabel.lineBreakMode = .byTruncatingTail
-        nameLabel.maximumNumberOfLines = 1
-        nameLabel.stringValue = documentName
-        nameLabel.translatesAutoresizingMaskIntoConstraints = false
-        header.translatesAutoresizingMaskIntoConstraints = false
-        header.addSubview(eyebrowLabel)
-        header.addSubview(nameLabel)
-        view.addSubview(header)
-        view.addSubview(headerRule)
+        titleLabel.font = .systemFont(ofSize: ChalkMetrics.sectionHeaderFontSize, weight: .semibold)
+        titleLabel.textColor = .chalkTextSecondary
+        titleLabel.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(titleLabel)
 
         let column = NSTableColumn(identifier: .init("outline"))
         column.resizingMask = .autoresizingMask
@@ -139,7 +125,7 @@ final class OutlinePanelViewController: NSViewController {
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.automaticallyAdjustsContentInsets = false
-        scrollView.contentInsets = NSEdgeInsets(top: Self.listTop, left: 0, bottom: Self.listBottom, right: 0)
+        scrollView.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: Self.listBottom, right: 0)
         scrollView.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(scrollView)
 
@@ -157,29 +143,24 @@ final class OutlinePanelViewController: NSViewController {
         view.addSubview(statsLabel)
 
         let hair = 1 / max(1, view.window?.backingScaleFactor ?? 2)
+        let listTop = scrollView.topAnchor.constraint(equalTo: view.topAnchor, constant: listTopClearance())
+        // Below the window's hold on its size: with the footer under the list, a stronger top made
+        // the floor a minimum panel height, and an unsized window grew to it, which raised the
+        // floor again. The list gives way instead; at any real window size nothing contests it.
+        listTop.priority = NSLayoutConstraint.Priority(NSLayoutConstraint.Priority.windowSizeStayPut.rawValue - 1)
+        listTopConstraint = listTop
         NSLayoutConstraint.activate([
             edge.leadingAnchor.constraint(equalTo: view.leadingAnchor),
             edge.topAnchor.constraint(equalTo: view.topAnchor),
             edge.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             edge.widthAnchor.constraint(equalToConstant: hair),
 
-            header.topAnchor.constraint(equalTo: view.topAnchor, constant: Self.headerTop),
-            header.leadingAnchor.constraint(equalTo: edge.trailingAnchor, constant: Self.headerLeading),
-            header.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Self.headerTrailing),
-            eyebrowLabel.topAnchor.constraint(equalTo: header.topAnchor),
-            eyebrowLabel.leadingAnchor.constraint(equalTo: header.leadingAnchor),
-            eyebrowLabel.trailingAnchor.constraint(lessThanOrEqualTo: header.trailingAnchor),
-            nameLabel.topAnchor.constraint(equalTo: eyebrowLabel.bottomAnchor, constant: Self.headerGap),
-            nameLabel.leadingAnchor.constraint(equalTo: header.leadingAnchor),
-            nameLabel.trailingAnchor.constraint(equalTo: header.trailingAnchor),
-            nameLabel.bottomAnchor.constraint(equalTo: header.bottomAnchor),
+            titleLabel.centerYAnchor.constraint(equalTo: view.topAnchor, constant: Self.titleCenterY),
+            titleLabel.leadingAnchor.constraint(
+                equalTo: edge.trailingAnchor, constant: Self.listSide + OutlineTreeRowView.titleLeading),
+            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: view.trailingAnchor, constant: -Self.textTrailing),
 
-            headerRule.topAnchor.constraint(equalTo: header.bottomAnchor, constant: Self.headerBottom),
-            headerRule.leadingAnchor.constraint(equalTo: edge.trailingAnchor),
-            headerRule.trailingAnchor.constraint(equalTo: view.trailingAnchor),
-            headerRule.heightAnchor.constraint(equalToConstant: hair),
-
-            scrollView.topAnchor.constraint(equalTo: headerRule.bottomAnchor),
+            listTop,
             scrollView.leadingAnchor.constraint(equalTo: edge.trailingAnchor, constant: Self.listSide),
             scrollView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Self.listSide),
             scrollView.bottomAnchor.constraint(equalTo: footerRule.topAnchor),
@@ -188,26 +169,50 @@ final class OutlinePanelViewController: NSViewController {
             footerRule.trailingAnchor.constraint(equalTo: view.trailingAnchor),
             footerRule.heightAnchor.constraint(equalToConstant: hair),
             statsLabel.topAnchor.constraint(equalTo: footerRule.bottomAnchor, constant: Self.footerPadding),
-            statsLabel.leadingAnchor.constraint(equalTo: header.leadingAnchor),
-            statsLabel.trailingAnchor.constraint(equalTo: header.trailingAnchor),
+            statsLabel.leadingAnchor.constraint(equalTo: edge.trailingAnchor, constant: Self.textLeading),
+            statsLabel.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Self.textTrailing),
             statsLabel.bottomAnchor.constraint(equalTo: view.bottomAnchor, constant: -Self.footerPadding),
 
             emptyLabel.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            emptyLabel.topAnchor.constraint(equalTo: headerRule.bottomAnchor, constant: Self.emptyPadding),
+            emptyLabel.topAnchor.constraint(equalTo: scrollView.topAnchor, constant: Self.emptyPadding),
         ])
         refreshColors()
         render(reload: true)
     }
 
+    /// The chrome floor in this panel's coordinates, from the host's live chrome; nil with no
+    /// window. The list starts there, so it and the Library's list start on one line.
+    var listTopProvider: (() -> CGFloat?)?
+    private var listTopConstraint: NSLayoutConstraint?
+
+    /// Where the list starts: the floor, or the Library's own fallback padding when there is no
+    /// floor (full screen reports 0, unit tests no window).
+    func listTopClearance() -> CGFloat {
+        guard let top = listTopProvider?(), view.window != nil else {
+            return SidebarViewController.treeTopPadding
+        }
+        return max(SidebarViewController.treeTopPadding, top)
+    }
+
+    /// Half-point tolerance: a fractional value AppKit rounds away would re-enter layout forever.
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        guard let listTopConstraint else { return }
+        let wanted = listTopClearance()
+        if abs(listTopConstraint.constant - wanted) > 0.5 { listTopConstraint.constant = wanted }
+        let showsTitle = wanted >= Self.titleMinimumListTop
+        if titleLabel.isHidden == showsTitle { titleLabel.isHidden = !showsTitle }
+    }
+
     private func refreshColors() {
         guard isViewLoaded else { return }
-        for hairline in [edge, headerRule, footerRule] {
+        for hairline in [edge, footerRule] {
             hairline.chalkSetLayerBackground(.chalkPaletteDivider, under: view.effectiveAppearance)
         }
     }
 
-    /// The document name under the eyebrow; empty when no document is open.
-    /// `key` identifies the document for its folds (default: the name).
+    /// The document the outline is for; empty when none is open. Not shown: it keys
+    /// the folds, by `key` when given (default: the name).
     func setDocumentName(_ name: String, key: String? = nil) {
         documentName = name
         let newKey = key ?? name
@@ -215,7 +220,6 @@ final class OutlinePanelViewController: NSViewController {
         documentKey = newKey
         if keyChanged { visible = OutlineFolding.visibleIndices(indents: indents, folded: foldedIndices) }
         guard isViewLoaded else { return }
-        nameLabel.stringValue = name
         if keyChanged { render(reload: true) }
     }
 
@@ -381,8 +385,9 @@ extension OutlinePanelViewController: NSTableViewDataSource, NSTableViewDelegate
 }
 
 /// One outline row as a tree node: a fold chevron where items nest under it, indented title, one
-/// hairline guide per ancestor level hanging from the parent's chevron, and ink that quietens with
-/// depth. Draws its own hover wash and selection pill (the accent at a wash).
+/// hairline guide per ancestor level hanging from the parent's chevron. One weight and one quiet ink
+/// at every depth, as the Library's rows; the guides carry the nesting. Draws its own hover wash
+/// and selection pill, the Library's neutral greys.
 final class OutlineTreeRowView: NSTableRowView {
     static let identifier = NSUserInterfaceItemIdentifier("outline-row")
     private let titleLabel = NSTextField(labelWithString: "")
@@ -393,8 +398,7 @@ final class OutlineTreeRowView: NSTableRowView {
     private(set) var isFoldable = false
     private var hasGutter = false
     private var item: OutlineItem?
-    private var titleFont: NSFont = .systemFont(ofSize: ChalkMetrics.outlineRowFontSize)
-    private var restInk: NSColor = .chalkChromeFg
+    private let titleFont: NSFont = .systemFont(ofSize: ChalkMetrics.outlineRowFontSize)
     private var hovering = false
     private var trackingArea: NSTrackingArea?
     /// Chevron click; true when ⌥ was held.
@@ -450,20 +454,7 @@ final class OutlineTreeRowView: NSTableRowView {
         disclosureCenter.constant = lead - Self.chevronToTitle
         disclosure.isHidden = !isFoldable
         disclosure.isFolded = isFolded
-        let weight: NSFont.Weight
-        switch indent {
-        case 0:
-            restInk = .chalkChromeFg
-            weight = .semibold
-        case 1:
-            restInk = .chalkChromeFgSecondary
-            weight = .regular
-        default:
-            restInk = .chalkTextSecondary
-            weight = .regular
-        }
         self.item = item
-        titleFont = .systemFont(ofSize: ChalkMetrics.outlineRowFontSize, weight: weight)
         applyInk()
         needsDisplay = true
     }
@@ -488,11 +479,11 @@ final class OutlineTreeRowView: NSTableRowView {
         return result
     }
 
-    /// The selected row's title reads at full ink whatever its depth; a badge keeps its faint ink.
+    /// The selected row's title brightens to full ink; a badge keeps its faint ink.
     private func applyInk() {
         guard let item else { return }
         titleLabel.attributedStringValue = Self.title(
-            for: item, font: titleFont, ink: isSelected ? .chalkChromeFg : restInk)
+            for: item, font: titleFont, ink: isSelected ? .chalkChromeFg : .chalkTextSecondary)
     }
 
     override func prepareForReuse() {
@@ -518,12 +509,12 @@ final class OutlineTreeRowView: NSTableRowView {
 
     override func drawSelection(in dirtyRect: NSRect) {
         guard isSelected else { return }
-        fillChalkPill(.chalkAccentSelection, insetY: 1, radius: ChalkMetrics.paletteRowRadius)
+        fillChalkPill(.chalkRowSelection, insetY: 0.5, radius: ChalkMetrics.rowCornerRadius)
     }
 
     override func drawBackground(in dirtyRect: NSRect) {
         if hovering, !isSelected {
-            fillChalkPill(.chalkRowHoverBackground, insetY: 1, radius: ChalkMetrics.paletteRowRadius)
+            fillChalkPill(.chalkRowHoverBackground, insetY: 0.5, radius: ChalkMetrics.rowCornerRadius)
         }
         guard guideCount > 0 else { return }
         NSColor.chalkPaletteDivider.setFill()

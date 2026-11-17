@@ -52,6 +52,9 @@ public struct ChromeLayout: Equatable, Sendable {
     public var libraryFirstHeaderTop: CGFloat?
     /// The Library list's scroll offset. Nil when the Library is closed.
     public var libraryScrollOffset: CGFloat?
+    /// The top of the outline panel's list, in root coordinates. Nil when the
+    /// panel is closed or shows only the PDF.
+    public var outlineListTop: CGFloat?
     /// The active tab's label and its accent underline, in root coordinates.
     public var activeTabLabel: CGRect?
     public var activeTabUnderline: CGRect?
@@ -88,6 +91,9 @@ public struct ChromeLayout: Equatable, Sendable {
     /// The spec distance from the zoom button to the first name's ink: the lights' gap plus the
     /// first item's own padding.
     public var trafficLightGap: CGFloat
+    /// Device pixels per point of the window the layout was read from. Text frames snap to
+    /// whole pixels, so a line measured on a 1x screen sits up to half a point off the 2x one.
+    public var backingScale: CGFloat
 
     public init(state: UIState, root: CGRect, band: CGRect, bandPaint: CGRect,
                 bandPaintHole: CGRect?, libraryPanel: CGRect?, tabStrip: CGRect,
@@ -101,6 +107,7 @@ public struct ChromeLayout: Equatable, Sendable {
                 libraryFirstRowTop: CGFloat? = nil,
                 libraryFirstHeaderTop: CGFloat? = nil,
                 libraryScrollOffset: CGFloat? = nil,
+                outlineListTop: CGFloat? = nil,
                 activeTabLabel: CGRect? = nil,
                 activeTabUnderline: CGRect? = nil,
                 outlinePanel: CGRect? = nil,
@@ -114,7 +121,8 @@ public struct ChromeLayout: Equatable, Sendable {
                 trafficLights: CGRect? = nil,
                 nameLines: [CGFloat] = [],
                 firstNameMinX: CGFloat? = nil,
-                trafficLightGap: CGFloat = 0) {
+                trafficLightGap: CGFloat = 0,
+                backingScale: CGFloat = 2) {
         self.state = state
         self.root = root
         self.band = band
@@ -133,6 +141,7 @@ public struct ChromeLayout: Equatable, Sendable {
         self.libraryFirstRowTop = libraryFirstRowTop
         self.libraryFirstHeaderTop = libraryFirstHeaderTop
         self.libraryScrollOffset = libraryScrollOffset
+        self.outlineListTop = outlineListTop
         self.activeTabLabel = activeTabLabel
         self.activeTabUnderline = activeTabUnderline
         self.outlinePanel = outlinePanel
@@ -147,6 +156,7 @@ public struct ChromeLayout: Equatable, Sendable {
         self.nameLines = nameLines
         self.firstNameMinX = firstNameMinX
         self.trafficLightGap = trafficLightGap
+        self.backingScale = backingScale
     }
 
     /// Whether opaque chrome actually covers any part of `rect`.

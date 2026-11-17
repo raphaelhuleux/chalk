@@ -103,7 +103,7 @@
 /* LaTeX text-command argument marks (tex-decorations.ts); sectioning reuses .cm-hN. */
 .cm-tex-strong { font-weight: 600; }
 .cm-tex-em { font-style: italic; }
-.cm-tex-tt { font-family: 'IBM Plex Mono', 'SF Mono', 'Menlo', monospace; }
+.cm-tex-tt { font-family: var(--chalk-code-font, 'IBM Plex Mono', 'SF Mono', 'Menlo', monospace); }
 .cm-tex-underline { text-decoration: underline; }
 .cm-tex-sc { font-variant-caps: small-caps; }
 .cm-tex-runin { font-weight: 600; }
@@ -212,7 +212,7 @@
   background: var(--syntax-code-bg);
   border-radius: 3px;
   padding: 0.1em 0.3em;
-  font-family: 'IBM Plex Mono', 'SF Mono', 'Menlo', monospace;
+  font-family: var(--chalk-code-font, 'IBM Plex Mono', 'SF Mono', 'Menlo', monospace);
   font-size: 0.9em;
 }
 

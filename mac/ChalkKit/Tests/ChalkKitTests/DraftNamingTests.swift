@@ -32,3 +32,30 @@ final class DraftNamingTests: XCTestCase {
                        "Untitled")
     }
 }
+
+/// A name typed into a draft tab's inline field.
+final class DraftTitleFromTypedTests: XCTestCase {
+    func testPlainNameIsKept() {
+        XCTAssertEqual(DraftNaming.title(fromTyped: "  notes ", fileExtension: "md"), "notes")
+    }
+
+    func testOwnExtensionIsDropped() {
+        XCTAssertEqual(DraftNaming.title(fromTyped: "notes.md", fileExtension: "md"), "notes")
+        XCTAssertEqual(DraftNaming.title(fromTyped: "Paper.TEX", fileExtension: "tex"), "Paper")
+    }
+
+    func testOtherDotsStay() {
+        XCTAssertEqual(DraftNaming.title(fromTyped: "v1.2", fileExtension: "md"), "v1.2")
+        XCTAssertEqual(DraftNaming.title(fromTyped: "a.tex", fileExtension: "md"), "a.tex")
+    }
+
+    func testBareExtensionIsRefused() {
+        XCTAssertNil(DraftNaming.title(fromTyped: ".md", fileExtension: "md"))
+    }
+
+    func testInvalidNamesAreRefused() {
+        XCTAssertNil(DraftNaming.title(fromTyped: "   ", fileExtension: "md"))
+        XCTAssertNil(DraftNaming.title(fromTyped: "a/b", fileExtension: "md"))
+        XCTAssertNil(DraftNaming.title(fromTyped: ".hidden", fileExtension: "md"))
+    }
+}

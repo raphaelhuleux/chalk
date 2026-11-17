@@ -80,4 +80,19 @@ final class FileNamingTests: XCTestCase {
             FileNaming.duplicateName(for: ".gitignore", isTaken: { _ in false }),
             ".gitignore 2")
     }
+
+    func testStemRangeStopsBeforeTheExtension() {
+        XCTAssertEqual(FileNaming.stemRange(of: "draft.tex"), NSRange(location: 0, length: 5))
+        XCTAssertEqual(FileNaming.stemRange(of: "a.b.md"), NSRange(location: 0, length: 3))
+    }
+
+    func testStemRangeCoversNamesWithoutAnExtension() {
+        XCTAssertEqual(FileNaming.stemRange(of: "Untitled 2"), NSRange(location: 0, length: 10))
+        XCTAssertEqual(FileNaming.stemRange(of: ".gitignore"), NSRange(location: 0, length: 10))
+        XCTAssertEqual(FileNaming.stemRange(of: ""), NSRange(location: 0, length: 0))
+    }
+
+    func testStemRangeCountsUTF16() {
+        XCTAssertEqual(FileNaming.stemRange(of: "\u{1F600}x.md"), NSRange(location: 0, length: 3))
+    }
 }

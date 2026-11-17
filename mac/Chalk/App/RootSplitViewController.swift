@@ -238,6 +238,49 @@ final class RootSplitViewController: NSViewController {
             guard let group = strip?.groupID else { return }
             self?.editor.closeGroup(id: group)
         }
+        strip.onRename = { [weak self] id, name in self?.renameTab(id: id, to: name) ?? false }
+        // Next turn: the strip is still tearing its field down.
+        strip.onRenameEnded = { [weak self] returnsFocus in
+            guard returnsFocus else { return }
+            DispatchQueue.main.async { self?.editor.focusActiveSurface() }
+        }
+    }
+
+    /// A name typed into a tab. True when it was taken (or changed nothing); false keeps the
+    /// field open. A file moves through the Library's `moveFile`, so undo, the tree and every
+    /// window's tabs follow as for a sidebar rename.
+    private func renameTab(id: UUID, to typed: String) -> Bool {
+        switch editor.renameTarget(id: id) {
+        case nil:
+            return true // the tab closed under the field
+        case .draft:
+            return editor.renameDraft(id: id, to: typed)
+        case .file(let url):
+            let name = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let rejection = FileNaming.validateRename(name, current: url.lastPathComponent) {
+                return rejection == .unchanged
+            }
+            let destination = url.deletingLastPathComponent().appendingPathComponent(name)
+            return sidebar.moveFile(
+                from: url, to: destination, actionName: "Rename", animated: true,
+                focusesTree: false,
+                completion: { [weak self] moved in
+                    guard let self else { return }
+                    if moved {
+                        self.editor.commitTab(id: id)
+                    } else {
+                        self.sidebar.showFileOpFailure(
+                            "Couldn\u{2019}t rename \u{201C}\(url.lastPathComponent)\u{201D}.")
+                    }
+                })
+        }
+    }
+
+    /// Cmd+N and a row's "+": the new draft's name opens for typing in its tab; with no tab row
+    /// on screen the editor takes the keyboard instead.
+    private func beginNamingNewDraft(_ id: UUID) {
+        let strip = headerBar.strips.first { $0.currentItems.contains { $0.id == id } }
+        if strip?.beginRename(id) != true { editor.focusActiveSurface() }
     }
 
     /// Each later group's leading edge, in the band's coordinates: the rows start there.
@@ -469,8 +512,10 @@ final class RootSplitViewController: NSViewController {
         applyBandLayout()
         setBandHidden(isZen, fadeOver: pendingZenBandFade)
         // `libraryTreeTop` follows the window mode, and a mode flip need not
-        // resize the Library, so it would not re-read the line on its own.
+        // resize the Library or the outline panel, so neither would re-read
+        // the line on its own.
         if sidebar.isViewLoaded { sidebar.view.needsLayout = true }
+        if editor.outlinePanel.isViewLoaded { editor.outlinePanel.view.needsLayout = true }
     }
 
     /// The system titlebar's height under the content: with
@@ -559,8 +604,15 @@ final class RootSplitViewController: NSViewController {
     /// line goes stale when an ancestor moves without laying the Library out
     /// again, which a column slide does.
     private func libraryTreeTopForLibrary() -> CGFloat? {
-        guard sidebar.isViewLoaded, sidebar.view.window != nil else { return nil }
-        return sidebar.view.convert(CGPoint(x: 0, y: libraryTreeTop), from: view).y
+        guard sidebar.isViewLoaded else { return nil }
+        return libraryTreeTop(in: sidebar.view)
+    }
+
+    /// The same line in `target`'s coordinates, nil when it is in no window. The outline panel
+    /// starts its list there too (`outlineListStartsAtTheChromeFloor`).
+    private func libraryTreeTop(in target: NSView) -> CGFloat? {
+        guard target.window != nil else { return nil }
+        return target.convert(CGPoint(x: 0, y: libraryTreeTop), from: view).y
     }
 
     /// The outline panel's slice of the band, cut out of the cover: from the
@@ -856,6 +908,9 @@ final class RootSplitViewController: NSViewController {
     func applyEditorMeasure() { editor.setMeasure(Preferences.editorMeasure) }
     func applyEditorLineHeight() { editor.setLineHeight(Preferences.editorLineHeight) }
     func applyTextAlignment() { editor.setTextAlign(Preferences.textAlignment) }
+    func applyEditorFonts() {
+        editor.setFonts(text: Preferences.editorTextFont, code: Preferences.editorCodeFont)
+    }
 
     /// Push the shell-owned editor config (editing mode, default view mode) to
     /// this window's tabs, with this window's own `editingMode`.
@@ -917,6 +972,10 @@ final class RootSplitViewController: NSViewController {
         // The Library's list starts on the chrome floor: it asks, every
         // layout pass, and the host answers from its own live chrome.
         sidebar.treeTopProvider = { [weak self] in self?.libraryTreeTopForLibrary() }
+        editor.outlinePanel.listTopProvider = { [weak self] in
+            guard let self, editor.outlinePanel.isViewLoaded else { return nil }
+            return libraryTreeTop(in: editor.outlinePanel.view)
+        }
         // Browse-reuse: a sidebar click replaces the current tab when it's
         // unmodified, so browsing files doesn't spawn tabs.
         sidebar.onOpenFile = { [weak self] url in self?.openFromLibrary(url) }
@@ -1468,7 +1527,9 @@ final class RootSplitViewController: NSViewController {
     }
 
     @objc func cmdNewFile(_ sender: Any? = nil) {
-        editor.newFile()
+        let id = editor.newFile(focusingEditor: false)
+        // Next turn: the new tab has been laid out in its row by then.
+        DispatchQueue.main.async { [weak self] in self?.beginNamingNewDraft(id) }
     }
 
     @objc func cmdSave(_ sender: Any? = nil) {
@@ -2013,6 +2074,12 @@ extension RootSplitViewController {
         let firstHeaderTop: CGFloat? = panel == nil ? nil
             : sidebar.firstHeaderFrameForTesting.map { view.convert($0, from: sidebar.view).minY }
         let scrollOffset: CGFloat? = panel == nil ? nil : sidebar.libraryScrollOffsetForTesting
+        let outlineListTop: CGFloat? = {
+            guard editor.isViewLoaded, editor.outlinePanelFrame != nil,
+                  editor.outlinePanel.isViewLoaded, !editor.outlinePanel.view.isHidden else { return nil }
+            let panelView = editor.outlinePanel.view
+            return view.convert(CGPoint(x: 0, y: editor.outlinePanel.listTopForTesting), from: panelView).y
+        }()
         let pill = footerBar.isHidden ? CGRect.zero : footerBar.frame
         let pillCorner = CGPoint(x: ChalkMetrics.footerPillMargin,
                                  y: ChalkMetrics.footerPillMargin)
@@ -2061,6 +2128,7 @@ extension RootSplitViewController {
             libraryFirstRowTop: firstRowTop,
             libraryFirstHeaderTop: firstHeaderTop,
             libraryScrollOffset: scrollOffset,
+            outlineListTop: outlineListTop,
             activeTabLabel: activeLabel,
             activeTabUnderline: activeUnderline,
             outlinePanel: editor.isViewLoaded
@@ -2077,7 +2145,8 @@ extension RootSplitViewController {
             trafficLights: lights,
             nameLines: nameLines,
             firstNameMinX: firstNameMinX,
-            trafficLightGap: ChalkMetrics.trafficLightGap + ChalkMetrics.tabLabelPadding)
+            trafficLightGap: ChalkMetrics.trafficLightGap + ChalkMetrics.tabLabelPadding,
+            backingScale: view.window?.backingScaleFactor ?? 2)
     }
 
     /// Drive one user-level chrome toggle through the REAL entry points.
@@ -2164,6 +2233,9 @@ extension RootSplitViewController {
         }
         sidebar.reload()
     }
+
+    /// The name a tab's field would commit, through the same route.
+    func renameTabForTesting(id: UUID, to name: String) -> Bool { renameTab(id: id, to: name) }
 
     /// Drive the divider drag the grip would.
     func resizeSidebarForTesting(to width: CGFloat) {

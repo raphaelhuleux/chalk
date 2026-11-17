@@ -17,15 +17,25 @@ struct TabItem: Hashable {
     /// only when another open tab shares this filename
     /// (TabStripPolicy.needsFolderPrefix); nil otherwise.
     let folder: String?
+    /// Double-click and the context menu can rename it: a draft, or a file inside one of the
+    /// window's folders.
+    let isRenamable: Bool
 
     init(id: UUID, name: String, isDirty: Bool, isActive: Bool,
-         isPreview: Bool, folder: String? = nil) {
+         isPreview: Bool, folder: String? = nil, isRenamable: Bool = false) {
         self.id = id
         self.name = name
         self.isDirty = isDirty
         self.isActive = isActive
         self.isPreview = isPreview
         self.folder = folder
+        self.isRenamable = isRenamable
+    }
+
+    /// The same tab shown under `name`, until the model catches up.
+    func renamed(_ name: String) -> TabItem {
+        TabItem(id: id, name: name, isDirty: isDirty, isActive: isActive,
+                isPreview: isPreview, folder: nil, isRenamable: isRenamable)
     }
 }
 
@@ -54,6 +64,11 @@ final class HeaderTabStrip: ThemedView {
     var onMoveToNeighborGroup: ((UUID, Bool) -> Void)?
     /// The context menu's "Close Group".
     var onCloseGroup: (() -> Void)?
+    /// A name typed into tab `id`: true when taken, false keeps the field open.
+    var onRename: ((UUID, String) -> Bool)?
+    /// The name field closed; true when the keyboard should go back to the editor
+    /// (Return, Tab, Esc), false when a click already moved it.
+    var onRenameEnded: ((Bool) -> Void)?
     /// The tab group this row shows.
     var groupID: UUID?
     /// Whether there are groups beside this one, for the context menu.
@@ -124,6 +139,10 @@ final class HeaderTabStrip: ThemedView {
     /// would take the pressed item and the click it owes with it. Updates park
     /// exactly as they do mid-drag (docs/issues/2026-08-18-tab-needs-two-clicks.md).
     private var pressedTabID: UUID?
+
+    /// The tab whose name is an open text field. Updates park while it is open, like a press:
+    /// a rebuild would destroy the field mid-typing.
+    private(set) var editingTabID: UUID?
 
     /// Fixed gap between the "+" glyph and the overflow button, reserved even
     /// while the button is collapsed to zero width.
@@ -238,6 +257,10 @@ final class HeaderTabStrip: ThemedView {
     override func themeDidChange() {
         super.themeDidChange()
         guard draggingID == nil, pressedTabID == nil else { return }
+        guard editingTabID == nil else {
+            pendingItems = latestItems // repaint in the new theme when the field closes
+            return
+        }
         rebuild(latestItems)
     }
 
@@ -254,7 +277,7 @@ final class HeaderTabStrip: ThemedView {
         // Updates arriving mid-drag or mid-press are parked and replayed
         // when the gesture ends (a rebuild would destroy the item that owes
         // the action).
-        guard draggingID == nil, pressedTabID == nil else {
+        guard draggingID == nil, pressedTabID == nil, editingTabID == nil else {
             pendingItems = items
             return
         }
@@ -313,6 +336,11 @@ final class HeaderTabStrip: ThemedView {
         guard let item = self.item(for: id) else { return nil }
         return convert(item.bounds, from: item)
     }
+
+    /// Tab `id`'s open rename field, nil when its name is a label.
+    func renameFieldForTesting(_ id: UUID) -> NSTextField? { item(for: id)?.renameFieldForTesting }
+    /// Tab `id`'s label, which the field lies over while open.
+    func labelViewForTesting(_ id: UUID) -> NSView? { item(for: id)?.labelView }
 
     /// The "+" glyph as configured, so a test can measure its ink against
     /// the label type and the close × it sits beside.
@@ -560,7 +588,12 @@ final class HeaderTabStrip: ThemedView {
     // in the slot it started from is a click.
 
     /// Press lifecycle, reported by HeaderTabName's mouse overrides.
-    func tabPressDidBegin(_ id: UUID) { pressedTabID = id }
+    /// A press on another tab ends an open rename as a click away would. The press is recorded
+    /// first, so the update that ending releases stays parked until the click lands.
+    func tabPressDidBegin(_ id: UUID) {
+        pressedTabID = id
+        if let editing = editingTabID, editing != id { item(for: editing)?.finishEditingFromOutside() }
+    }
 
     func tabPressDidEnd() {
         guard pressedTabID != nil else { return }
@@ -571,11 +604,53 @@ final class HeaderTabStrip: ThemedView {
         // press lands here too; its own end-of-session replay owns the
         // rebuild, hence the draggingID check.
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.pendingItems != nil,
-                  self.draggingID == nil, self.pressedTabID == nil else { return }
+            guard let self, self.pendingItems != nil, self.draggingID == nil,
+                  self.pressedTabID == nil, self.editingTabID == nil else { return }
             self.pendingItems = nil
             self.update(self.latestItems)
         }
+    }
+
+    // MARK: - Inline rename
+
+    /// Turn tab `id`'s name into a text field with the keyboard. An open field on another tab
+    /// closes first, as a click away would. False when the tab cannot be renamed or the row is
+    /// not on screen to take the keyboard.
+    @discardableResult
+    func beginRename(_ id: UUID) -> Bool {
+        if let editing = editingTabID {
+            if editing == id { return true }
+            item(for: editing)?.finishEditingFromOutside()
+        }
+        guard draggingID == nil, window != nil, !isHiddenOrHasHiddenAncestor,
+              let name = item(for: id), name.isRenamable else { return false }
+        editingTabID = id
+        guard name.beginEditing() else {
+            editingTabID = nil
+            return false
+        }
+        layoutSubtreeIfNeeded()
+        content.scrollToVisible(content.convert(name.bounds, from: name))
+        return true
+    }
+
+    fileprivate func commitRename(_ id: UUID, _ name: String) -> Bool {
+        onRename?(id, name) ?? false
+    }
+
+    /// The field's text changed width.
+    fileprivate func renameTextDidChange() {
+        invalidateIntrinsicContentSize()
+    }
+
+    fileprivate func renameDidEnd(returnsFocus: Bool) {
+        editingTabID = nil
+        invalidateIntrinsicContentSize()
+        if pendingItems != nil, draggingID == nil, pressedTabID == nil {
+            pendingItems = nil
+            update(latestItems)
+        }
+        onRenameEnded?(returnsFocus)
     }
 
     private func item(for id: UUID?) -> HeaderTabName? {
@@ -769,9 +844,10 @@ final class StripGlyphButton: FlippedView {
 /// tab. Structure is decided at init from the immutable item; every model
 /// change flows through the row's rebuild. Hover changes colour and alpha only:
 /// a size change would re-enter layout.
-private final class HeaderTabName: FlippedView {
+private final class HeaderTabName: FlippedView, NSTextFieldDelegate {
     var itemID: UUID { item.id }
     var isActiveItem: Bool { item.isActive }
+    var isRenamable: Bool { item.isRenamable }
     private var isDirtyItem: Bool { item.isDirty }
     private weak var strip: HeaderTabStrip?
     private let label = TabLabelView()
@@ -779,7 +855,13 @@ private final class HeaderTabName: FlippedView {
     /// swap the label's tone without re-measuring it.
     private var restTitle: NSAttributedString
     private var hoverTitle: NSAttributedString
-    private let item: TabItem
+    /// `var` only so a committed rename shows at once; the row's rebuild brings the model's.
+    private var item: TabItem
+    /// The rename field, laid over the label while open. The label stays in the layout, carrying
+    /// the typed text invisibly, so the item, its slot and the underline size to it.
+    private var field: NSTextField?
+    /// Set while the field is being torn down, so its own end-editing callback is ignored.
+    private var isClosingField = false
     /// The trailing slot's contents: the dot and the ×, cross-faded.
     private let slotDotView = FlippedView()
     private let slotCloseIcon = NSImageView()
@@ -873,10 +955,8 @@ private final class HeaderTabName: FlippedView {
     /// the filename, then the name. Active is medium weight; the one tab a
     /// browse click will replace slants (TabStripPolicy.isOblique).
     private static func title(for item: TabItem, hovering: Bool = false) -> NSAttributedString {
-        let font = NSFont.chalkMono(
-            size: ChalkMetrics.tabFontSize,
-            weight: item.isActive ? .medium : .regular,
-            oblique: TabStripPolicy.isOblique(isActive: item.isActive, isPreview: item.isPreview))
+        let font = font(for: item, oblique: TabStripPolicy.isOblique(
+            isActive: item.isActive, isPreview: item.isPreview))
         let shown = item.isActive
         let pathColor: NSColor = shown ? .chalkTabPathActive : .chalkTabPathInactive
         let nameColor: NSColor = shown || hovering
@@ -895,6 +975,11 @@ private final class HeaderTabName: FlippedView {
             attributes: [.font: font, .foregroundColor: nameColor,
                          .paragraphStyle: paragraph]))
         return title
+    }
+
+    private static func font(for item: TabItem, oblique: Bool) -> NSFont {
+        NSFont.chalkMono(size: ChalkMetrics.tabFontSize,
+                         weight: item.isActive ? .medium : .regular, oblique: oblique)
     }
 
     /// One × for every chip: the row is rebuilt on each model change.
@@ -963,6 +1048,7 @@ private final class HeaderTabName: FlippedView {
     /// between names, which is the window-drag surface.
     override func hitTest(_ point: NSPoint) -> NSView? {
         let local = convert(point, from: superview)
+        if let field, field.frame.contains(local) { return super.hitTest(point) }
         if bounds.contains(local) { return self }
         guard hovering || slotHovering,
               !TabStripPolicy.slotIsReserved(isActive: isActiveItem, isDirty: isDirtyItem) else { return nil }
@@ -972,6 +1058,7 @@ private final class HeaderTabName: FlippedView {
     // MARK: Mouse: click, slot click, lift-to-reorder, middle click, context menu
 
     override func mouseDown(with event: NSEvent) {
+        guard field == nil else { return } // the open field owns this tab's clicks
         let local = convert(event.locationInWindow, from: nil)
         pressOrigin = local
         lifted = false
@@ -980,7 +1067,7 @@ private final class HeaderTabName: FlippedView {
     }
 
     override func mouseDragged(with event: NSEvent) {
-        guard let origin = pressOrigin, let strip else { return }
+        guard field == nil, let origin = pressOrigin, let strip else { return }
         let local = convert(event.locationInWindow, from: nil)
         if !lifted, hypot(local.x - origin.x, local.y - origin.y) > 4 {
             lifted = true
@@ -995,6 +1082,7 @@ private final class HeaderTabName: FlippedView {
     }
 
     override func mouseUp(with event: NSEvent) {
+        guard field == nil else { return }
         let local = convert(event.locationInWindow, from: nil)
         alphaValue = 1
         pressOrigin = nil
@@ -1021,6 +1109,11 @@ private final class HeaderTabName: FlippedView {
             move(itemID, true)
             return
         }
+        // The first click of the pair already selected the tab.
+        if event.clickCount == 2, item.isRenamable {
+            strip.beginRename(itemID)
+            return
+        }
         strip.onSelect?(itemID)
     }
 
@@ -1038,6 +1131,14 @@ private final class HeaderTabName: FlippedView {
         }
         close.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: nil)
         menu.addItem(close)
+        if item.isRenamable {
+            let rename = MenuActionItem(title: "Rename") { [weak self] in
+                guard let self else { return }
+                self.strip?.beginRename(self.itemID)
+            }
+            rename.image = NSImage(systemSymbolName: "pencil", accessibilityDescription: nil)
+            menu.addItem(rename)
+        }
         guard let strip else { return menu }
         menu.addItem(.separator())
         if strip.hasLeadingGroup {
@@ -1069,8 +1170,137 @@ private final class HeaderTabName: FlippedView {
         return menu
     }
 
+    // MARK: Inline rename
+
+    /// How far the field's frame sits up and left of the label so their glyphs coincide (a
+    /// borderless cell draws its text a point lower than the label). Measured, not guessed:
+    /// `TabInlineRenameTests` holds the field's glyphs on the label's.
+    static let fieldTextInset = CGSize(width: 0, height: 1)
+
+    /// Open the name for typing with the base name selected. False when the field could not
+    /// take the keyboard.
+    func beginEditing() -> Bool {
+        guard field == nil else { return true }
+        guard let window else { return false }
+        let field = NSTextField(string: item.name)
+        field.isBordered = false
+        field.isBezeled = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.usesSingleLineMode = true
+        field.cell?.isScrollable = true
+        field.cell?.wraps = false
+        field.font = Self.font(for: item, oblique: false)
+        field.textColor = .chalkTabLabelActive
+        field.placeholderString = item.name
+        field.delegate = self
+        field.setAccessibilityIdentifier("TabRenameField")
+        field.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(field)
+        let inset = Self.fieldTextInset
+        NSLayoutConstraint.activate([
+            field.leadingAnchor.constraint(equalTo: label.leadingAnchor, constant: -inset.width),
+            field.topAnchor.constraint(equalTo: label.topAnchor, constant: -inset.height),
+            // Room past the text for the caret, so the field never scrolls its text sideways.
+            field.widthAnchor.constraint(equalTo: label.widthAnchor, constant: 2 * inset.width + 4),
+        ])
+        self.field = field
+        showEditingText(item.name)
+        label.alphaValue = 0
+        guard window.makeFirstResponder(field) else {
+            closeField(showing: nil)
+            return false
+        }
+        field.currentEditor()?.selectedRange = FileNaming.stemRange(of: item.name)
+        return true
+    }
+
+    /// The label carries the typed text (or the old name while the field is empty) at the
+    /// field's own weight, so the item keeps the field's width.
+    private func showEditingText(_ text: String) {
+        let shown = text.isEmpty ? item.name : text
+        let title = NSAttributedString(string: shown, attributes: [.font: Self.font(for: item, oblique: false)])
+        restTitle = title
+        hoverTitle = title
+        label.attributedText = title
+    }
+
+    func controlTextDidChange(_ notification: Notification) {
+        guard let field else { return }
+        showEditingText(field.stringValue)
+        strip?.renameTextDidChange()
+    }
+
+    /// Return and Tab commit, a refused name shakes and stays; an empty field or Esc keeps the
+    /// old name. All three hand the keyboard back to the editor.
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.cancelOperation(_:)):
+            closeField(showing: nil, returnsFocus: true)
+        case #selector(NSResponder.insertNewline(_:)),
+             #selector(NSResponder.insertTab(_:)),
+             #selector(NSResponder.insertBacktab(_:)):
+            let text = control.stringValue
+            if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                closeField(showing: nil, returnsFocus: true)
+            } else if strip?.commitRename(itemID, text) == true {
+                closeField(showing: text, returnsFocus: true)
+            } else {
+                shake()
+            }
+        default:
+            return false
+        }
+        return true
+    }
+
+    /// The field lost the keyboard to a click elsewhere: keep a valid name, drop an invalid one.
+    func controlTextDidEndEditing(_ notification: Notification) {
+        guard field != nil, !isClosingField else { return }
+        finishEditingFromOutside()
+    }
+
+    /// End the edit as a click away does, whether or not the field still has the keyboard.
+    func finishEditingFromOutside() {
+        guard let field, !isClosingField else { return }
+        let text = field.stringValue
+        let accepted = !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && strip?.commitRename(itemID, text) == true
+        closeField(showing: accepted ? text : nil)
+    }
+
+    /// Back to the label, under `committed` when a name was taken.
+    private func closeField(showing committed: String?, returnsFocus: Bool = false) {
+        guard let field else { return }
+        isClosingField = true
+        if field.currentEditor() != nil { window?.makeFirstResponder(nil) }
+        field.removeFromSuperview()
+        self.field = nil
+        isClosingField = false
+        if let committed { item = item.renamed(committed) }
+        restTitle = Self.title(for: item)
+        hoverTitle = Self.title(for: item, hovering: true)
+        label.alphaValue = 1
+        applyStyle()
+        strip?.renameDidEnd(returnsFocus: returnsFocus)
+    }
+
+    /// The sidebar's refusal shake (`SidebarViewController.shakeRenameField`).
+    private func shake() {
+        guard let layer else { return }
+        let shake = CAKeyframeAnimation(keyPath: "transform.translation.x")
+        shake.values = [0, -5, 5, -3, 3, 0]
+        shake.duration = ChalkMetrics.motionFast * 2
+        layer.add(shake, forKey: "shake")
+    }
+
+    #if DEBUG
+    var renameFieldForTesting: NSTextField? { field }
+    #endif
+
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        guard field == nil else { return } // the editing title is set by the field
         restTitle = Self.title(for: item)
         hoverTitle = Self.title(for: item, hovering: true)
         applyStyle()

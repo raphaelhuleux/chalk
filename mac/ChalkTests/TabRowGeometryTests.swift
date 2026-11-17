@@ -191,6 +191,29 @@ final class TabRowGeometryTests: XCTestCase {
                                   cell.name.replacingOccurrences(of: " ", with: "_").replacingOccurrences(of: ",", with: ""))
                 try rep.representation(using: .png, properties: [:])?.write(to: folder.appendingPathComponent(name))
             }
+            // The shown and a background name open for renaming: the field must sit on the label.
+            for shownIsEdited in [true, false] {
+                let items = (0..<3).map { i in
+                    TabItem(id: UUID(), name: Self.names[i], isDirty: false, isActive: i == 1,
+                            isPreview: false, isRenamable: true)
+                }
+                strip.update(items)
+                window.layoutIfNeeded()
+                let edited = items[shownIsEdited ? 1 : 0].id
+                XCTAssertTrue(strip.beginRename(edited))
+                strip.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: ChalkMetrics.motionFast + 0.2))
+                if let image = CGWindowListCreateImage(.null, .optionIncludingWindow, CGWindowID(window.windowNumber),
+                                                       [.boundsIgnoreFraming, .bestResolution]) {
+                    let name = String(format: "%@-%@-editing-%@.png", "zz", appearance == .aqua ? "light" : "dark",
+                                      shownIsEdited ? "shown" : "background")
+                    try NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
+                        .write(to: folder.appendingPathComponent(name))
+                }
+                strip.renameFieldForTesting(edited)?.currentEditor()?
+                    .doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+            }
         }
         print("TAB-GALLERY>> \(folder.path)")
     }
@@ -203,10 +226,12 @@ final class TabRowGeometryTests: XCTestCase {
             show(cell)
             let line = try XCTUnwrap(strip.nameLineForTesting, cell.name)
             let plus = strip.newTabButtonFrameForTesting
-            XCTAssertEqual(plus.midY, line, accuracy: 1.0, "\(cell.name): + off the name line")
+            // Plus half a device pixel: on a 1x screen the label snaps to whole points.
+            let accuracy = 1.0 + 0.5 / max(1, strip.window?.backingScaleFactor ?? 2)
+            XCTAssertEqual(plus.midY, line, accuracy: accuracy, "\(cell.name): + off the name line")
             for item in cell.items {
                 let slot = try XCTUnwrap(strip.slotFrameForTesting(item.id))
-                XCTAssertEqual(slot.midY, line, accuracy: 1.0, "\(cell.name), \(item.name): slot off the name line")
+                XCTAssertEqual(slot.midY, line, accuracy: accuracy, "\(cell.name), \(item.name): slot off the name line")
             }
         }
     }

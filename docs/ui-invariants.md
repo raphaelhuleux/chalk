@@ -11,7 +11,7 @@ Naming one of these is enough to describe a chrome bug precisely.
 In each cell it asserts every rule that both APPLIES there and is FALSIFIABLE there.
 A rule evaluated against absent geometry passes whatever the app did, so it is not counted as coverage and never reported as a pass.
 
-The matrix carries a trailing-slot axis: every cell exists with the slot closed, showing the outline, showing the PDF, and showing both. One frame holds them, so the four `outlinePanel*` rules are evidence in every open cell, whichever content fills it.
+The matrix carries a trailing-slot axis: every cell exists with the slot closed, showing the outline, showing the PDF, and showing both. One frame holds them, so the four `outlinePanel*` rules are evidence in every open cell, whichever content fills it; `outlineListStartsAtTheChromeFloor` measures the outline's list, so it is evidence only where the outline shows (alone or beside the PDF).
 
 It also carries a groups axis: every cell exists with one tab group and with three. A three-group cell opens three draft tabs and splits twice, so three real web views share the column and the band holds three rows (the first row's inset, an interior row and the last row's outline cut). `editorPanesTileTheContent` is evidence in every cell; the four group rules (`editorGroupsKeepTheirFloor`, `groupDividersSitOnTheSeams`, `groupStripsLieOverTheirColumns`, `groupRowsShareOneLine`) only where the band and the groups both show.
 
@@ -27,15 +27,19 @@ Each row holds its one-group cells; the same cells with three groups assert the 
 
 | Cells (one group; as many again with three) | Falsifiable rules, one group / three | Why |
 | --- | --- | --- |
-| windowed, Library open, slot open: outline, PDF or both (6) | 17 / 21 of 22 | the band and its paint, the three Library rules, the name row, the resting line, the pill, the content column, the panes, the underline, window containment, the four `outlinePanel*` rules, and the names on the lights' line |
-| full screen, Library open, slot open (6) | 16 / 20 of 22 | as above, minus the lights |
-| windowed, Library open, slot closed (2) | 13 / 17 of 22 | as the first row, minus the four `outlinePanel*` rules |
-| full screen, Library open, slot closed (2) | 12 / 16 of 22 | as above, minus the lights |
-| windowed, Library closed, slot open (6) | 14 / 18 of 22 | as the first row, minus the three Library rules and the name row, plus the first name's gap from the lights |
-| full screen, Library closed, slot open (6) | 12 / 16 of 22 | as above, minus both lights rules |
-| windowed, Library closed, slot closed (2) | 10 / 14 of 22 | the band and its paint, the resting line, the pill, the content column, the panes, the underline, window containment, both lights rules |
-| full screen, Library closed, slot closed (2) | 8 / 12 of 22 | as above, minus the lights |
-| zen, any slot (32) | 5 / 7 of 22 | resting reserve, pill, content column, panes, window containment: zen hides the band, closes the Library and forces the slot closed |
+| windowed, Library open, slot open: outline or both (4) | 18 / 22 of 23 | the band and its paint, the three Library rules, the name row, the resting line, the pill, the content column, the panes, the underline, window containment, the four `outlinePanel*` rules, the outline list's floor, and the names on the lights' line |
+| windowed, Library open, slot open: PDF only (2) | 17 / 21 of 23 | as above, minus the outline list's floor |
+| full screen, Library open, slot open: outline or both (4) | 17 / 21 of 23 | as the first row, minus the lights |
+| full screen, Library open, slot open: PDF only (2) | 16 / 20 of 23 | as above, minus the outline list's floor |
+| windowed, Library open, slot closed (2) | 13 / 17 of 23 | as the first row, minus the four `outlinePanel*` rules and the outline list's floor |
+| full screen, Library open, slot closed (2) | 12 / 16 of 23 | as above, minus the lights |
+| windowed, Library closed, slot open: outline or both (4) | 15 / 19 of 23 | as the first row, minus the three Library rules and the name row, plus the first name's gap from the lights |
+| windowed, Library closed, slot open: PDF only (2) | 14 / 18 of 23 | as above, minus the outline list's floor |
+| full screen, Library closed, slot open: outline or both (4) | 13 / 17 of 23 | as the windowed outline row, minus both lights rules |
+| full screen, Library closed, slot open: PDF only (2) | 12 / 16 of 23 | as above, minus the outline list's floor |
+| windowed, Library closed, slot closed (2) | 10 / 14 of 23 | the band and its paint, the resting line, the pill, the content column, the panes, the underline, window containment, both lights rules |
+| full screen, Library closed, slot closed (2) | 8 / 12 of 23 | as above, minus the lights |
+| zen, any slot (32) | 5 / 7 of 23 | resting reserve, pill, content column, panes, window containment: zen hides the band, closes the Library and forces the slot closed |
 
 ## The rules
 
@@ -74,6 +78,10 @@ The editor's content column reaches the window's trailing edge and starts at the
 ### `libraryListStartsAtTheChromeFloor`
 
 Windowed, the Library's first area header begins on the line the system titlebar ends on: the band is the titlebar, which spans the whole window and holds the traffic lights above the Library, so the two columns start their content together on that line. In full screen there are no traffic lights, so the list rises into the band and starts at the top of its panel instead of leaving the lights' empty strip.
+
+### `outlineListStartsAtTheChromeFloor`
+
+The outline panel has no header, so its list starts where the Library's does: on the line the titlebar ends on while windowed, and near the panel top in full screen. The two side lists then begin level, and the panel's top never holds headings under the traffic-light band.
 
 ### `libraryPanelReachesTheWindowEdges`
 
@@ -127,4 +135,4 @@ With no Library, the first name starts one fixed gap past the zoom button, read 
 
 Every tab group's row of names sits on one line across the band. A row a point off reads as a second, unrelated bar.
 
-_22 invariants._
+_23 invariants._

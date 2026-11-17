@@ -871,6 +871,7 @@ final class EditorContainerViewController: NSViewController {
         surface.setMeasure(Preferences.editorMeasure)
         surface.setLineHeight(Preferences.editorLineHeight)
         surface.setTextAlign(Preferences.textAlignment)
+        surface.setFonts(text: Preferences.editorTextFont, code: Preferences.editorCodeFont)
         surface.onScroll = { [weak self, weak tab] y, wheel in
             guard let self, let tab, self.activeTab === tab else { return }
             self.onActiveEditorScroll?(y, wheel)
@@ -933,6 +934,11 @@ final class EditorContainerViewController: NSViewController {
     /// Apply the wrapped-prose alignment (Settings) to every open tab.
     func setTextAlign(_ alignment: EditorTextAlignment) {
         for tab in tabs { tab.surface.setTextAlign(alignment) }
+    }
+
+    /// Apply Settings' Text Font and Code Font to every open tab.
+    func setFonts(text: String?, code: String?) {
+        for tab in tabs { tab.surface.setFonts(text: text, code: code) }
     }
 
     /// Send the editor config to every open tab, with this window's editing mode, never the
@@ -1313,14 +1319,46 @@ final class EditorContainerViewController: NSViewController {
     #endif
 
     /// New in-memory draft in a new tab; nothing touches disk until the first save picks a
-    /// location. The chip title is session-only.
-    func newFile() {
+    /// location. The chip title is session-only. `focusingEditor: false` leaves the keyboard
+    /// to the caller (Cmd+N names the draft in its tab first); the new tab's id comes back.
+    @discardableResult
+    func newFile(focusingEditor: Bool = true) -> UUID {
         loadViewIfNeeded() // newFile() can be called before this VC is on screen
         let openDraftTitles = tabs.compactMap { $0.url == nil ? $0.displayName : nil }
         let tab = Tab(draftTitle: DraftNaming.nextUntitledTitle(existing: openDraftTitles))
         adopt(tab)
         tab.controller.openDraft(language: Preferences.defaultFileType.language)
-        activate(tab)
+        activate(tab, focusingEditor: focusingEditor)
+        return tab.id
+    }
+
+    /// What renaming tab `id` from the tab bar acts on.
+    enum RenameTarget: Equatable {
+        case draft
+        case file(URL)
+    }
+
+    func renameTarget(id: UUID) -> RenameTarget? {
+        guard let tab = tab(id: id) else { return nil }
+        return tab.url.map(RenameTarget.file) ?? .draft
+    }
+
+    /// Retitle a draft from a typed name; false when the name is unusable.
+    func renameDraft(id: UUID, to typed: String) -> Bool {
+        guard let tab = tab(id: id), tab.url == nil,
+              let title = DraftNaming.title(fromTyped: typed,
+                                            fileExtension: tab.controller.language.fileExtension)
+        else { return false }
+        tab.draftTitle = title
+        refreshTabBar()
+        return true
+    }
+
+    /// Naming a file is intent to keep it: a renamed preview tab becomes permanent.
+    func commitTab(id: UUID) {
+        guard let tab = tab(id: id), !tab.isCommitted else { return }
+        tab.isCommitted = true
+        refreshTabBar()
     }
 
     /// A file or folder was renamed or moved. Re-point every tab at or under `oldURL` instead of
@@ -1631,6 +1669,13 @@ final class EditorContainerViewController: NSViewController {
         // filename.
         let all = tabs
         let needsPrefix = TabStripPolicy.needsFolderPrefix(names: all.map(\.displayName))
+        // Only a file under one of this window's folders can be renamed: the sandbox holds no
+        // write access to the folder of a file opened from Finder.
+        let roots = libraryRootsProvider().map(\.fileIdentity)
+        func isRenamable(_ tab: Tab) -> Bool {
+            guard let identity = tab.fileIdentity else { return true }
+            return roots.contains { ExternalOpenRouting.isInside(identity, root: $0) }
+        }
         var flat = 0
         return groups.map { group in
             let items = group.tabs.map { tab -> TabItem in
@@ -1642,7 +1687,8 @@ final class EditorContainerViewController: NSViewController {
                                isPreview: tab.url != nil && !tab.isCommitted,
                                folder: needsPrefix[flat]
                                    ? tab.url.flatMap(TabStripPolicy.folderPrefix(for:))
-                                   : nil)
+                                   : nil,
+                               isRenamable: isRenamable(tab))
             }
             return TabGroupItem(id: group.id, tabs: items, isFocused: group === activeGroup)
         }

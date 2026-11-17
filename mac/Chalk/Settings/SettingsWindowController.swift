@@ -69,6 +69,7 @@ enum SettingsBroadcast {
             root.applyEditorMeasure()
             root.applyEditorLineHeight()
             root.applyTextAlignment()
+            root.applyEditorFonts()
             root.applyHeadingColors()
             root.applyEditorConfig()
         }

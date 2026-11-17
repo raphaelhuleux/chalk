@@ -28,7 +28,8 @@ final class Tab {
         cachedIdentity = identity
         return identity
     }
-    let draftTitle: String?
+    /// Renamed from the tab bar before the first save.
+    var draftTitle: String?
     var isDirty = false
     /// A "committed" tab is a permanent tab: the user has either edited it or
     /// explicitly saved it (Cmd+S, even with no changes; an automatic

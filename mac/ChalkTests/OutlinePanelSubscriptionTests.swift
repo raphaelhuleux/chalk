@@ -71,8 +71,8 @@ final class OutlinePanelSubscriptionTests: XCTestCase {
         container.open(url: tempFile("a.md"))
         container.open(url: tempFile("b.md"))
         container.setOutlinePanelVisible(true, animated: false)
-        XCTAssertTrue(container.outlinePanel.headerDocumentNameForTesting.hasSuffix("b.md"))
+        XCTAssertTrue(container.outlinePanel.documentNameForTesting.hasSuffix("b.md"))
         container.activateTabForTesting(at: 0)
-        XCTAssertTrue(container.outlinePanel.headerDocumentNameForTesting.hasSuffix("a.md"))
+        XCTAssertTrue(container.outlinePanel.documentNameForTesting.hasSuffix("a.md"))
     }
 }

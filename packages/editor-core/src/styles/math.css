@@ -16,7 +16,7 @@
 
 .cm-math-editing {
   background-color: color-mix(in srgb, var(--cursor-color) 5%, transparent);
-  font-family: 'IBM Plex Mono', 'SF Mono', 'Menlo', monospace;
+  font-family: var(--chalk-code-font, 'IBM Plex Mono', 'SF Mono', 'Menlo', monospace);
   border-radius: 3px;
   padding: 0 2px;
 }

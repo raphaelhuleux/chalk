@@ -73,6 +73,8 @@ protocol EditorSurface: AnyObject {
     func setLineHeight(_ multiplier: Double)
     /// Wrapped-prose alignment.
     func setTextAlign(_ alignment: EditorTextAlignment)
+    /// Settings' Text Font and Code Font, as family names; nil is the theme's face.
+    func setFonts(text: String?, code: String?)
 
     /// Scroll-offset reports, and whether the reader's wheel drove them; drive the chrome auto-hide.
     var onScroll: ((Double, Bool) -> Void)? { get set }

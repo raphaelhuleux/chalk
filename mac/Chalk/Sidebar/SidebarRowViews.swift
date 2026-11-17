@@ -62,6 +62,79 @@ final class LibraryOutlineView: NSOutlineView {
         super.draggingExited(sender)
         onDraggingExited?()
     }
+
+    // MARK: Hover
+
+    /// The one row the pointer rests on (-1 for none), read by `LibraryRowView`.
+    /// Owned here, not by a tracking area per row: a row's exit is lost when the
+    /// list scrolls or reloads under a still pointer, a menu tracks, or the window
+    /// resigns key, and several rows stayed lit.
+    private(set) var hoveredRow = -1
+    private var hoverTrackingArea: NSTrackingArea?
+    private var hoverObservers: [NSObjectProtocol] = []
+
+    deinit { hoverObservers.forEach(NotificationCenter.default.removeObserver) }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
+        let area = NSTrackingArea(
+            rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect],
+            owner: self, userInfo: nil)
+        addTrackingArea(area)
+        hoverTrackingArea = area
+        refreshHover()
+    }
+
+    override func mouseEntered(with event: NSEvent) { super.mouseEntered(with: event); refreshHover() }
+    override func mouseMoved(with event: NSEvent) { super.mouseMoved(with: event); refreshHover() }
+    override func mouseExited(with event: NSEvent) { super.mouseExited(with: event); refreshHover() }
+
+    override func layout() {
+        super.layout()
+        refreshHover()
+    }
+
+    override func reloadData() {
+        super.reloadData()
+        refreshHover()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        hoverObservers.forEach(NotificationCenter.default.removeObserver)
+        hoverObservers = []
+        guard let window else { return }
+        let center = NotificationCenter.default
+        let refresh: (Notification) -> Void = { [weak self] _ in self?.refreshHover() }
+        // Scrolls (wheel or programmatic) move rows under a still pointer.
+        if let clip = enclosingScrollView?.contentView {
+            clip.postsBoundsChangedNotifications = true
+            hoverObservers.append(center.addObserver(
+                forName: NSView.boundsDidChangeNotification, object: clip, queue: .main, using: refresh))
+        }
+        for name in [NSWindow.didResignKeyNotification, NSWindow.didBecomeKeyNotification] {
+            hoverObservers.append(center.addObserver(forName: name, object: window, queue: .main, using: refresh))
+        }
+        // A context menu swallows the exit when the pointer leaves while it is open.
+        hoverObservers.append(center.addObserver(
+            forName: NSMenu.didEndTrackingNotification, object: nil, queue: .main, using: refresh))
+    }
+
+    /// Recompute the hovered row from where the pointer is now, not from events.
+    func refreshHover() {
+        var row = -1
+        if let window, window.isKeyWindow {
+            let point = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            if visibleRect.contains(point) { row = self.row(at: point) }
+        }
+        guard row != hoveredRow else { return }
+        let old = hoveredRow
+        hoveredRow = row
+        for index in [old, row] where index >= 0 && index < numberOfRows {
+            rowView(atRow: index, makeIfNecessary: false)?.needsDisplay = true
+        }
+    }
 }
 
 /// A Library row's surface: the pill (selection, keyboard focus, the open
@@ -73,8 +146,11 @@ final class LibraryRowView: NSTableRowView {
     var isDropTarget = false { didSet { if oldValue != isDropTarget { needsDisplay = true } } }
     /// Headers fold on click and never hover or select.
     var isHeader = false
-    private(set) var isHovered = false { didSet { if oldValue != isHovered { needsDisplay = true } } }
-    private var trackingArea: NSTrackingArea?
+    /// Asked of the table, so at most one row is ever hovered.
+    var isHovered: Bool {
+        guard let table = superview as? LibraryOutlineView, table.hoveredRow >= 0 else { return false }
+        return table.row(for: self) == table.hoveredRow
+    }
 
     override var isFlipped: Bool { true }
 
@@ -95,17 +171,8 @@ final class LibraryRowView: NSTableRowView {
             isHoveredOrHighlighted: !isHeader && isHovered)
     }
 
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        chalkReplaceTrackingArea(&trackingArea)
-    }
-
-    override func mouseEntered(with event: NSEvent) { isHovered = true }
-    override func mouseExited(with event: NSEvent) { isHovered = false }
-
     override func prepareForReuse() {
         super.prepareForReuse()
-        isHovered = false
         isOpenDocument = false
         isDropTarget = false
     }
@@ -123,19 +190,19 @@ final class LibraryRowView: NSTableRowView {
     override func drawSeparator(in dirtyRect: NSRect) {}
 }
 
-/// A file or folder row: chevron slot, glyph, name. The name is one text field
-/// that turns editable for the inline rename, so the swap moves nothing.
+/// A file or folder row: chevron slot, then the name; no glyph. Files and folders
+/// share the name column, the chevron hanging in the slot before it. The name is
+/// one text field that turns editable for the inline rename, so the swap moves nothing.
 final class LibraryCellView: NSView, NSTextFieldDelegate {
     static let identifier = NSUserInterfaceItemIdentifier("library-row")
 
     /// One chevron view, reused across repaints: swapping views on a visible
     /// row reads as an accessory removal plus insertion.
     let chevron = NSImageView()
-    let icon = NSImageView()
     let label = NSTextField(labelWithString: "")
 
     private var chevronLeading: NSLayoutConstraint!
-    private var iconLeading: NSLayoutConstraint!
+    private var labelLeading: NSLayoutConstraint!
     private var isPlaceholder = false
 
     /// Rename lifecycle, bound while the row edits. `onCommit` answers whether
@@ -150,17 +217,13 @@ final class LibraryCellView: NSView, NSTextFieldDelegate {
     /// focus change raises does not commit a second time.
     private var isFinishing = false
 
-    /// Row insets: 8pt leading for a folder (its chevron slot), 23pt for a file
-    /// so the glyphs line up past the slot; 7pt between glyph and name.
+    /// Row insets: the chevron slot starts 8pt in, and every name 6pt past it.
     static let folderLeading: CGFloat = 8
-    static let fileLeading: CGFloat = 23
-    static let iconTextPadding: CGFloat = 7
     static let chevronSlotWidth: CGFloat = 8
+    static let nameLeading: CGFloat = folderLeading + chevronSlotWidth + 6
     /// One nesting step.
     static let indentUnit: CGFloat = 15
     static let trailingInset: CGFloat = 8
-    static let iconConfiguration = NSImage.SymbolConfiguration(
-        pointSize: ChalkMetrics.sidebarRowFontSize - 1.5, weight: .regular)
     static let chevronConfiguration = NSImage.SymbolConfiguration(
         pointSize: 8, weight: .semibold)
 
@@ -171,11 +234,6 @@ final class LibraryCellView: NSView, NSTextFieldDelegate {
         chevron.contentTintColor = .chalkTextFaint
         chevron.translatesAutoresizingMaskIntoConstraints = false
         chevron.setContentHuggingPriority(.required, for: .horizontal)
-        icon.imageScaling = .scaleNone
-        icon.contentTintColor = .chalkTextMuted
-        icon.translatesAutoresizingMaskIntoConstraints = false
-        icon.setContentHuggingPriority(.required, for: .horizontal)
-        icon.setContentCompressionResistancePriority(.required, for: .horizontal)
         label.lineBreakMode = .byTruncatingTail
         label.maximumNumberOfLines = 1
         label.cell?.truncatesLastVisibleLine = true
@@ -184,17 +242,14 @@ final class LibraryCellView: NSView, NSTextFieldDelegate {
         label.delegate = self
         label.focusRingType = .none
         addSubview(chevron)
-        addSubview(icon)
         addSubview(label)
         chevronLeading = chevron.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.folderLeading)
-        iconLeading = icon.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.fileLeading)
+        labelLeading = label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.nameLeading)
         NSLayoutConstraint.activate([
             chevronLeading,
             chevron.widthAnchor.constraint(equalToConstant: Self.chevronSlotWidth),
             chevron.centerYAnchor.constraint(equalTo: centerYAnchor),
-            iconLeading,
-            icon.centerYAnchor.constraint(equalTo: centerYAnchor),
-            label.leadingAnchor.constraint(equalTo: icon.trailingAnchor, constant: Self.iconTextPadding),
+            labelLeading,
             label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -Self.trailingInset),
             label.centerYAnchor.constraint(equalTo: centerYAnchor),
         ])
@@ -205,7 +260,7 @@ final class LibraryCellView: NSView, NSTextFieldDelegate {
 
     override var isFlipped: Bool { true }
 
-    /// The seven configured glyphs, built once: `configure` runs on every
+    /// The two chevron glyphs, built once: `configure` runs on every
     /// dequeue and selection repaint, and a symbol image is not free.
     private static var symbolImages: [String: NSImage] = [:]
     private static func symbolImage(_ name: String, configuration: NSImage.SymbolConfiguration) -> NSImage? {
@@ -219,32 +274,25 @@ final class LibraryCellView: NSView, NSTextFieldDelegate {
 
     /// Paint one row. Idempotent: runs on dequeue and on every state change.
     /// `chevronSymbol` nil hides the slot (files, the sentinel).
-    func configure(name: String, symbol: String?, chevronSymbol: String?,
+    func configure(name: String, chevronSymbol: String?,
                    level: Int, prominent: Bool, isPlaceholder: Bool) {
         self.isPlaceholder = isPlaceholder
         let indent = CGFloat(max(0, level - 1)) * Self.indentUnit
         let isFolder = chevronSymbol != nil
         chevronLeading.constant = Self.folderLeading + indent
-        iconLeading.constant = (isFolder ? Self.folderLeading + Self.chevronSlotWidth + Self.iconTextPadding
-                                         : Self.fileLeading) + indent
+        labelLeading.constant = Self.nameLeading + indent
         chevron.isHidden = !isFolder
         if let chevronSymbol {
             chevron.image = Self.symbolImage(chevronSymbol, configuration: Self.chevronConfiguration)
         }
-        icon.isHidden = symbol == nil
-        icon.image = symbol.flatMap { Self.symbolImage($0, configuration: Self.iconConfiguration) }
+        label.font = .systemFont(ofSize: ChalkMetrics.sidebarRowFontSize)
         if isPlaceholder {
-            // The "Empty" sentinel: faint, glyph-less, and its text starts where
-            // a file's glyph would.
-            iconLeading.constant = Self.fileLeading + indent - Self.iconTextPadding
-            label.font = .systemFont(ofSize: ChalkMetrics.sidebarRowFontSize)
+            // The "Empty" sentinel, on the name column like any row.
             label.textColor = .chalkTextFaint
         } else {
-            // Rows take the editor text ramp (body -> primary); the open
-            // document and the selection brighten to primary and medium.
-            label.font = .systemFont(ofSize: ChalkMetrics.sidebarRowFontSize,
-                                     weight: prominent ? .medium : .regular)
-            label.textColor = prominent ? .chalkTextPrimary : .chalkTextBody
+            // Quiet names at one weight; the open document and the selection
+            // brighten to primary, the pill behind them marking the state.
+            label.textColor = prominent ? .chalkTextPrimary : .chalkTextSecondary
         }
         // Never overwrite the text while the row edits: the field holds what
         // the user typed, which a refused name must keep.
@@ -265,7 +313,7 @@ final class LibraryCellView: NSView, NSTextFieldDelegate {
             label.isEditable = true
             label.isSelectable = true
             label.textColor = .chalkChromeFg
-            label.font = .systemFont(ofSize: ChalkMetrics.sidebarRowFontSize, weight: .medium)
+            label.font = .systemFont(ofSize: ChalkMetrics.sidebarRowFontSize)
         }
         focusField()
     }
@@ -292,16 +340,10 @@ final class LibraryCellView: NSView, NSTextFieldDelegate {
         selectBaseName()
     }
 
-    /// Select everything before the last dot, so typing replaces the name and
-    /// keeps ".tex". A dotfile has no base to isolate: select it all.
+    /// Select the name before its extension, so typing keeps ".tex".
     private func selectBaseName() {
         guard let editor = label.currentEditor() else { return }
-        let name = label.stringValue
-        guard let dot = name.lastIndex(of: "."), dot != name.startIndex else {
-            editor.selectAll(nil)
-            return
-        }
-        editor.selectedRange = NSRange(location: 0, length: name.distance(from: name.startIndex, to: dot))
+        editor.selectedRange = FileNaming.stemRange(of: label.stringValue)
     }
 
     /// Esc cancels.

@@ -22,6 +22,17 @@ public enum FileNaming {
         return nil
     }
 
+    /// The UTF-16 range an inline rename selects first: the name before its
+    /// extension, or all of it when there is none (a leading dot is no extension).
+    public static func stemRange(of name: String) -> NSRange {
+        let ns = name as NSString
+        let dot = ns.range(of: ".", options: .backwards)
+        guard dot.location != NSNotFound, dot.location > 0 else {
+            return NSRange(location: 0, length: ns.length)
+        }
+        return NSRange(location: 0, length: dot.location)
+    }
+
     /// `base.ext`, then `base 2.ext`, `base 3.ext`, …
     public static func uniqueName(
         base: String, ext: String?, isTaken: (String) -> Bool

@@ -27,7 +27,10 @@
   /* editor surface */
   --vscode-editor-background: var(--ink-bg-editor);
   --vscode-editor-foreground: var(--ink-text-body);
-  --vscode-editor-font-family: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Monaco, monospace;
+  /* --chalk-font-pref is the user's Text Font (WebEditorSurface.setFontFamily),
+     absent for "Theme Default". Each palette reads it before its own face, so
+     removing it brings that face back (LaTeX's Palatino). */
+  --vscode-editor-font-family: var(--chalk-font-pref, "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Monaco, monospace);
   --vscode-editor-font-size: 17px;
   --vscode-editorCursor-foreground: var(--ink-accent);
   /* Selection colours are used exactly: editor-core's layer opacity is
@@ -82,7 +85,7 @@
   --chalk-heading-4: var(--ink-text-primary);
   --chalk-heading-5: var(--ink-text-primary);
   --chalk-heading-6: var(--ink-text-primary);
-  --chalk-list-mark: var(--ink-text-secondary);
+  --chalk-list-mark: var(--ink-text-muted);
 
   /* Inline-emphasis colors (spec .md-italic); light mode overrides below. */
   --chalk-italic: #e8e5df;
@@ -149,7 +152,7 @@
   --chalk-heading-4: var(--ink-text-primary);
   --chalk-heading-5: var(--ink-text-primary);
   --chalk-heading-6: var(--ink-text-primary);
-  --chalk-list-mark: var(--ink-text-secondary);
+  --chalk-list-mark: var(--ink-text-muted);
   /* Emphasis brightens to primary ink, like dark's near-white. */
   --chalk-italic: var(--ink-text-primary);
 
@@ -211,7 +214,7 @@
   --chalk-heading-4: var(--ink-text-primary);
   --chalk-heading-5: var(--ink-text-primary);
   --chalk-heading-6: var(--ink-text-primary);
-  --chalk-list-mark: var(--ink-text-secondary);
+  --chalk-list-mark: var(--ink-text-muted);
   --chalk-italic: var(--ink-text-primary);
 
   color-scheme: dark;
@@ -271,7 +274,7 @@
   --chalk-heading-4: var(--ink-text-primary);
   --chalk-heading-5: var(--ink-text-primary);
   --chalk-heading-6: var(--ink-text-primary);
-  --chalk-list-mark: var(--ink-text-secondary);
+  --chalk-list-mark: var(--ink-text-muted);
   --chalk-italic: var(--ink-text-primary);
 
   color-scheme: light;
@@ -332,7 +335,7 @@
   --chalk-heading-4: var(--ink-text-primary);
   --chalk-heading-5: var(--ink-text-primary);
   --chalk-heading-6: var(--ink-text-primary);
-  --chalk-list-mark: var(--ink-accent);
+  --chalk-list-mark: var(--ink-text-muted);
   --chalk-italic: var(--ink-text-primary);
 
   color-scheme: dark;
@@ -392,7 +395,7 @@
   --chalk-heading-4: var(--ink-text-primary);
   --chalk-heading-5: var(--ink-text-primary);
   --chalk-heading-6: var(--ink-text-primary);
-  --chalk-list-mark: var(--ink-accent);
+  --chalk-list-mark: var(--ink-text-muted);
   --chalk-italic: var(--ink-text-primary);
 
   color-scheme: light;
@@ -403,7 +406,7 @@
    so nothing is bundled. Rendered math keeps KaTeX's faces (see
    the Math note below); code and math source keep editor-core's monospace. */
 :root[data-palette="latex"] {
-  --vscode-editor-font-family: Palatino, "Palatino Linotype", "TeX Gyre Pagella", "URW Palladio L", "Book Antiqua", serif;
+  --vscode-editor-font-family: var(--chalk-font-pref, Palatino, "Palatino Linotype", "TeX Gyre Pagella", "URW Palladio L", "Book Antiqua", serif);
 }
 
 /* Set like TeX: standard ligatures (fi, fl, ffi) and kerning. The general rule
@@ -506,7 +509,7 @@
   --chalk-heading-4: var(--ink-text-primary);
   --chalk-heading-5: var(--ink-text-primary);
   --chalk-heading-6: var(--ink-text-primary);
-  --chalk-list-mark: var(--ink-accent);
+  --chalk-list-mark: var(--ink-text-muted);
   --chalk-italic: var(--ink-text-body);
 
   color-scheme: dark;
@@ -566,7 +569,7 @@
   --chalk-heading-4: var(--ink-text-primary);
   --chalk-heading-5: var(--ink-text-primary);
   --chalk-heading-6: var(--ink-text-primary);
-  --chalk-list-mark: var(--ink-accent);
+  --chalk-list-mark: var(--ink-text-muted);
   --chalk-italic: var(--ink-text-body);
 
   color-scheme: light;
@@ -643,6 +646,13 @@ body {
 .editor-host .cm-scroller::-webkit-scrollbar-corner {
   background: transparent;
   border: none;
+}
+
+/* The scroller runs full-bleed under the tab band and the shell's ChromeFadeView
+   (same height as --chalk-chrome-top), which would feather the thumb out with
+   the text. Starting the track below it keeps the thumb fully visible. */
+.editor-host .cm-scroller::-webkit-scrollbar-track {
+  margin-top: var(--chalk-chrome-top, 0px);
 }
 
 .editor-host .cm-scroller::-webkit-scrollbar-thumb {
@@ -737,11 +747,13 @@ body {
   font-weight: 600;
 }
 
-/* List markers at medium weight (a bundled Plex Mono face). Their colour is
-   secondary ink, not the spec's ghost tier, which sits near 2:1 contrast. */
+/* List markers recede: muted ink at regular weight, dimmer than the text they
+   lead. Not the ghost tier, which sits near 2:1 contrast. */
 .editor-host .cm-live-list-mark,
-.editor-host .cm-tex-item-marker {
-  font-weight: 500;
+.editor-host .cm-tex-item-marker,
+.editor-host .cm-tex-item-revealed,
+.editor-host .cm-tex-item-source {
+  font-weight: 400;
 }
 
 /* Math keeps KaTeX's own fonts in every theme. KaTeX places accents and

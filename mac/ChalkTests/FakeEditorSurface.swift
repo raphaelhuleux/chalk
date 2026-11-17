@@ -102,6 +102,7 @@ final class FakeEditorSurface: EditorSurface {
     func setMeasure(_ px: Double) {}
     func setLineHeight(_ multiplier: Double) {}
     func setTextAlign(_ alignment: EditorTextAlignment) {}
+    func setFonts(text: String?, code: String?) {}
     var onScroll: ((Double, Bool) -> Void)?
     var onFailedToBecomeReady: (() -> Void)?
 

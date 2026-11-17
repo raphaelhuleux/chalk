@@ -21,7 +21,7 @@
 }
 
 .cm-mermaid-error {
-  font-family: 'IBM Plex Mono', 'SF Mono', 'Menlo', monospace;
+  font-family: var(--chalk-code-font, 'IBM Plex Mono', 'SF Mono', 'Menlo', monospace);
   font-size: 0.8em;
   white-space: pre-wrap;
   text-align: left;

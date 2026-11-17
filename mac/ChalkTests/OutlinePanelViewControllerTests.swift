@@ -110,25 +110,51 @@ final class OutlinePanelViewControllerTests: XCTestCase {
         XCTAssertTrue(vc.view is ChromeToneView)
     }
 
-    /// The header names the document the outline belongs to, and survives
-    /// being set before the view loads.
-    func testHeaderShowsTheDocumentName() {
+    /// The panel keeps the document it outlines (the fold key), and keeps a
+    /// name set before the view loads.
+    func testPanelKeepsTheDocumentName() {
         let vc = OutlinePanelViewController()
         vc.setDocumentName("outline-demo.md")
         let (_, hostedVC) = hosted(vc)
-        XCTAssertEqual(hostedVC.headerDocumentNameForTesting, "outline-demo.md")
+        XCTAssertEqual(hostedVC.documentNameForTesting, "outline-demo.md")
         hostedVC.setDocumentName("notes.tex")
-        XCTAssertEqual(hostedVC.headerDocumentNameForTesting, "notes.tex")
+        XCTAssertEqual(hostedVC.documentNameForTesting, "notes.tex")
     }
 
-    /// The header sits up in the band at a fixed distance from the panel's
-    /// top (the design puts it level with the traffic lights, not below them).
-    func testHeaderSitsNearTheTop() {
+    /// No header: the list starts on the floor its host reports, and never
+    /// above the Library's fallback padding (full screen reports 0).
+    func testListStartsOnTheReportedFloor() {
         let (window, vc) = hosted()
         vc.setSnapshot(OutlineSnapshot(items: three, cursorLine: 1))
+        vc.listTopProvider = { 52 }
+        vc.view.needsLayout = true
         window.layoutIfNeeded()
         vc.view.layoutSubtreeIfNeeded()
-        XCTAssertEqual(vc.headerFrameForTesting.minY, OutlinePanelViewController.headerTop, accuracy: 0.5)
+        XCTAssertEqual(vc.listTopForTesting, 52, accuracy: 0.5)
+
+        vc.listTopProvider = { 0 }
+        vc.view.needsLayout = true
+        vc.view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(vc.listTopForTesting, SidebarViewController.treeTopPadding, accuracy: 0.5)
+    }
+
+    /// Windowed, the strip above the list carries the panel's title, wholly
+    /// above the list. In full screen the list rises into the band, and the
+    /// title stands down rather than sit on the first row.
+    func testTitleFillsTheStripAboveTheList() throws {
+        let (window, vc) = hosted()
+        vc.setSnapshot(OutlineSnapshot(items: three, cursorLine: 1))
+        vc.listTopProvider = { 52 }
+        vc.view.needsLayout = true
+        window.layoutIfNeeded()
+        vc.view.layoutSubtreeIfNeeded()
+        let title = try XCTUnwrap(vc.titleFrameForTesting, "windowed, the title shows")
+        XCTAssertLessThanOrEqual(title.maxY, vc.listTopForTesting)
+
+        vc.listTopProvider = { 0 }
+        vc.view.needsLayout = true
+        vc.view.layoutSubtreeIfNeeded()
+        XCTAssertNil(vc.titleFrameForTesting, "full screen, the title stands down")
     }
 
     /// Nesting shows as tree guides: one hairline per ancestor level, so a
@@ -143,11 +169,11 @@ final class OutlinePanelViewControllerTests: XCTestCase {
         XCTAssertEqual(vc.guideCountForTesting(row: 3), 1)
     }
 
-    /// Rows are the design's 32pt, denser than the palette's 36.
-    func testRowsAreThirtyTwoPointsTall() {
+    /// Rows match the Library's, so the two side lists share one rhythm.
+    func testRowsMatchTheLibraryRowHeight() {
         let (_, vc) = hosted()
         vc.setSnapshot(OutlineSnapshot(items: three, cursorLine: 1))
-        XCTAssertEqual(vc.tableViewForTesting.rowHeight, 32, accuracy: 0.5)
+        XCTAssertEqual(vc.tableViewForTesting.rowHeight, ChalkMetrics.sidebarRowHeight, accuracy: 0.5)
     }
 
     // MARK: - Folding

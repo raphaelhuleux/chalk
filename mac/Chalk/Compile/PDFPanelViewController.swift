@@ -171,7 +171,7 @@ final class PDFPanelViewController: NSViewController {
             edge.bottomAnchor.constraint(equalTo: view.bottomAnchor),
             edge.widthAnchor.constraint(equalToConstant: hair),
 
-            header.topAnchor.constraint(equalTo: view.topAnchor, constant: OutlinePanelViewController.headerTop),
+            header.topAnchor.constraint(equalTo: view.topAnchor, constant: ChalkMetrics.trailingPanelHeaderTop),
             header.leadingAnchor.constraint(equalTo: edge.trailingAnchor, constant: Self.headerLeading),
             header.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -Self.headerTrailing),
             eyebrowLabel.topAnchor.constraint(equalTo: header.topAnchor),

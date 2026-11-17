@@ -498,8 +498,15 @@ final class WebEditorSurface: NSObject, EditorSurface {
         setCSSVariable("--chalk-text-align", alignment.cssValue)
     }
 
+    /// Settings' Text Font and Code Font; nil is the theme's face (the variable is removed).
+    func setFonts(text: String?, code: String?) {
+        setCSSVariable(EditorFont.textVariable, EditorFont.textCSSValue(text))
+        setCSSVariable(EditorFont.codeVariable, EditorFont.codeCSSValue(code))
+    }
+
     /// Store `value` and, once ready, write it to the page. `skipUnchanged` drops a repeat of the
-    /// stored value (see setHeadingColors). Names and values are ours, safe to interpolate.
+    /// stored value (see setHeadingColors). An empty value removes the property (CSSOM
+    /// `setProperty`), so the stylesheet's fallback applies.
     private func setCSSVariable(_ name: String, _ value: String, skipUnchanged: Bool = true) {
         if skipUnchanged, cssVariables[name] == value { return }
         cssVariables[name] = value
@@ -515,8 +522,19 @@ final class WebEditorSurface: NSObject, EditorSurface {
             .joined(separator: ";"))
     }
 
-    private static func setPropertyScript(_ name: String, _ value: String) -> String {
-        "document.documentElement.style.setProperty('\(name)', '\(value)')"
+    /// JSON-encoded, since a font value carries a user-chosen family name.
+    static func setPropertyScript(_ name: String, _ value: String) -> String {
+        "document.documentElement.style.setProperty(\(jsStringLiteral(name)), \(jsStringLiteral(value)))"
+    }
+
+    /// `string` as a JS string literal: JSON's, with U+2028/U+2029 escaped too, which older
+    /// JavaScript parses as line terminators.
+    static func jsStringLiteral(_ string: String) -> String {
+        guard let data = try? JSONSerialization.data(withJSONObject: [string]),
+              let array = String(data: data, encoding: .utf8) else { return "''" }
+        return String(array.dropFirst().dropLast())
+            .replacingOccurrences(of: "\u{2028}", with: "\\u2028")
+            .replacingOccurrences(of: "\u{2029}", with: "\\u2029")
     }
 
     /// A `focusEditor()` that arrived before `ready`, replayed once the page has an editor.

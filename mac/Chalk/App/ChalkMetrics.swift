@@ -22,7 +22,7 @@ enum ChalkMetrics {
     static let sidebarRowFontSize: CGFloat = 13  // --fs-row
     static let sectionHeaderFontSize: CGFloat = 13   // Paper area header, weight 600
     static let sidebarCountFontSize: CGFloat = 11    // Paper area count, faint
-    static let sidebarRowHeight: CGFloat = 30    // --row-height
+    static let sidebarRowHeight: CGFloat = 26    // --row-height; dense, as Obsidian's file tree
     /// Trailing edge of the macOS traffic-light cluster (AX-measured on the
     /// live window).
     static let trafficLightsTrailingEdge: CGFloat = 62
@@ -109,6 +109,9 @@ enum ChalkMetrics {
     static let outlineRowFontSize: CGFloat = 13  // = --fs-result
     static let outlineBadgeFontSize: CGFloat = 11 // "Theorem 3" / "Fig. 2"
     static let outlineEmptyHeight: CGFloat = 88  // empty-state band
+    /// A trailing panel header's distance from the panel's top (the PDF panel's): up in the
+    /// band, level with the traffic lights.
+    static let trailingPanelHeaderTop: CGFloat = 26
     /// The outline panel pushes the editor while the column keeps at least
     /// this much text width, and overlays it below that.
     static let outlinePanelPushMinimumEditorWidth: CGFloat = 480

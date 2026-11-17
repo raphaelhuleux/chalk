@@ -21,7 +21,8 @@ public enum ExternalOpenRouting {
         return best?.index
     }
 
-    static func isInside(_ path: String, root: String) -> Bool {
+    /// Whether `path` lies strictly under `root` (both `URL.fileIdentity` strings).
+    public static func isInside(_ path: String, root: String) -> Bool {
         let prefix = root.hasSuffix("/") ? root : root + "/"
         return path.hasPrefix(prefix)
     }

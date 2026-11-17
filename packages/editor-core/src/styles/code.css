@@ -7,7 +7,7 @@
   /* Keep `--chalk-hang` here: hanging-indent.ts pairs it with a negative
      text-indent, and dropping it swallows code indentation. */
   padding-left: calc(1em + var(--chalk-hang, 0px));
-  font-family: 'IBM Plex Mono', 'SF Mono', 'Menlo', monospace;
+  font-family: var(--chalk-code-font, 'IBM Plex Mono', 'SF Mono', 'Menlo', monospace);
   font-size: 0.9em;
 }
 

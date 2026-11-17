@@ -75,10 +75,12 @@ final class LibraryFoldPositionTests: XCTestCase {
         sidebar.toggleFoldForTesting(locationID: id)
         settle()
         let unfolded = try snapshot()
-        XCTAssertEqual(folded.row, before.row, "folding moved the header row", line: line)
-        XCTAssertEqual(folded.name, before.name, "folding moved the header name", line: line)
-        XCTAssertEqual(unfolded.row, before.row, "unfolding moved the header row", line: line)
-        XCTAssertEqual(unfolded.name, before.name, "unfolding moved the header name", line: line)
+        // Origins, not frames: with legacy scrollers (a mouse attached), folding a tall
+        // Location drops the vertical scroller and the rows widen by its width.
+        XCTAssertEqual(folded.row.origin, before.row.origin, "folding moved the header row", line: line)
+        XCTAssertEqual(folded.name.origin, before.name.origin, "folding moved the header name", line: line)
+        XCTAssertEqual(unfolded.row.origin, before.row.origin, "unfolding moved the header row", line: line)
+        XCTAssertEqual(unfolded.name.origin, before.name.origin, "unfolding moved the header name", line: line)
     }
 
     func testFoldingAShortLocationKeepsItsHeader() throws {

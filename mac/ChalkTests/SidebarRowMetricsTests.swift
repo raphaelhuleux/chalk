@@ -90,13 +90,12 @@ final class SidebarRowMetricsTests: XCTestCase {
 
     // MARK: First layout
 
-    /// A cell leaves the delegate fully configured: name and glyph set, so the
-    /// first measurement is the real row.
+    /// A cell leaves the delegate fully configured, so the first measurement
+    /// is the real row.
     func testRowContentIsPopulatedOnDequeue() throws {
         let node = try XCTUnwrap(sidebar.nodeForTesting(at: IndexPath(item: 0, section: 0)))
         let cell = try XCTUnwrap(sidebar.dequeuedCellForTesting(node))
         XCTAssertEqual(cell.label.stringValue, node.name)
-        XCTAssertNotNil(cell.icon.image, "the row glyph is part of the first measurement")
     }
 
     // MARK: Accessory stability
@@ -114,8 +113,8 @@ final class SidebarRowMetricsTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(sidebar.chevronViewForTesting(file)).isHidden, "files have no chevron")
     }
 
-    /// Files indent past the folder rows' chevron slot, so their glyphs line
-    /// up; nested rows step in by one unit per level.
+    /// Files and folders share the name column past the chevron slot; nested
+    /// rows step in by one unit per level.
     func testRowsIndentByKindAndLevel() throws {
         let folder = try folderNode()
         let file = try fileNode()
@@ -125,16 +124,20 @@ final class SidebarRowMetricsTests: XCTestCase {
         XCTAssertEqual(folderCell.frame.minX, 0, accuracy: 0.5, "the cell spans the row; it indents itself")
         XCTAssertEqual(folderCell.frame.width, outlineView.bounds.width, accuracy: 0.5)
         XCTAssertEqual(folderCell.chevron.frame.minX, LibraryCellView.folderLeading, accuracy: 0.5)
-        XCTAssertEqual(fileCell.icon.frame.minX, LibraryCellView.fileLeading, accuracy: 0.5)
-        XCTAssertEqual(folderCell.icon.frame.minX, fileCell.icon.frame.minX, accuracy: 0.5,
-                       "a folder's glyph lines up with a file's")
+        // Alignment rects: a label's frame overhangs its text by the cell's inset.
+        func nameX(_ cell: LibraryCellView) -> CGFloat { cell.label.alignmentRect(forFrame: cell.label.frame).minX }
+        XCTAssertGreaterThanOrEqual(nameX(folderCell), folderCell.chevron.frame.maxX,
+                                    "the chevron sits before the name, not over it")
+        XCTAssertEqual(nameX(fileCell), LibraryCellView.nameLeading, accuracy: 0.5)
+        XCTAssertEqual(nameX(folderCell), nameX(fileCell), accuracy: 0.5,
+                       "a folder's name lines up with a file's")
 
         sidebar.activate(folder)
         settleSidebar(sidebar, window)
         let nested = try XCTUnwrap(sidebar.rowsForTesting(inSection: 0).first { $0.name == "draft.tex" })
         let nestedCell = try XCTUnwrap(sidebar.cellForTesting(nested))
         outlineView.layoutSubtreeIfNeeded()
-        XCTAssertEqual(nestedCell.icon.frame.minX, LibraryCellView.fileLeading + LibraryCellView.indentUnit,
+        XCTAssertEqual(nameX(nestedCell), LibraryCellView.nameLeading + LibraryCellView.indentUnit,
                        accuracy: 0.5, "one level in, one unit over")
     }
 }

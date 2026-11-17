@@ -162,16 +162,16 @@ final class OutlinePanelLayoutTests: XCTestCase {
                        "the panel must still be showing after the stale hide's completion fires")
     }
 
-    /// The header sits at its fixed distance from the panel's top whatever
-    /// the host pushes as the text's resting inset: the panel is a full
-    /// column like the Library, not a list parked under the band.
-    func testPanelHeaderIgnoresTheChromeInset() {
+    /// The list starts where its floor says, whatever the host pushes as the
+    /// text's resting inset: the panel is a full column like the Library, not
+    /// a list parked under the band.
+    func testPanelListIgnoresTheChromeInset() {
         let (_, container) = hosted(width: 1200)
         container.setOutlinePanelVisible(true, animated: false)
+        let before = container.outlinePanel.listTopClearance()
         container.setChromeTopInset(200)
         container.view.layoutSubtreeIfNeeded()
-        XCTAssertEqual(container.outlinePanel.headerFrameForTesting.minY,
-                       OutlinePanelViewController.headerTop, accuracy: 0.5)
+        XCTAssertEqual(container.outlinePanel.listTopForTesting, before, accuracy: 0.5)
     }
 
     /// The panel is chrome, like the Library: it paints to the window's top

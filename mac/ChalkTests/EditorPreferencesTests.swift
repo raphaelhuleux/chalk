@@ -112,6 +112,29 @@ final class EditorPreferencesTests: XCTestCase {
         }
     }
 
+    // MARK: - Fonts
+
+    /// Nil is "Theme Default": the key is removed, and an empty stored string
+    /// (some other build) reads as the default too.
+    func testFontFamiliesRoundTripAndClear() {
+        typealias Accessor = (key: String, get: () -> String?, set: (String?) -> Void)
+        let accessors: [Accessor] = [
+            ("chalk.editorFontFamily", { Preferences.editorTextFont }, { Preferences.editorTextFont = $0 }),
+            ("chalk.editorCodeFontFamily", { Preferences.editorCodeFont }, { Preferences.editorCodeFont = $0 }),
+        ]
+        for font in accessors {
+            withCleanKey(font.key) {
+                XCTAssertNil(font.get())
+                font.set("Iowan Old Style")
+                XCTAssertEqual(font.get(), "Iowan Old Style")
+                font.set(nil)
+                XCTAssertNil(UserDefaults.standard.object(forKey: font.key))
+                UserDefaults.standard.set("", forKey: font.key)
+                XCTAssertNil(font.get())
+            }
+        }
+    }
+
     // MARK: - Unknown raw values
 
     func testUnknownAlignmentFallsBackToLeft() {

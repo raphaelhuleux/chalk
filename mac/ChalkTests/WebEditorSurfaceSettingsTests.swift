@@ -1,5 +1,6 @@
 import XCTest
 import WebKit
+import JavaScriptCore
 import ChalkKit
 @testable import Chalk
 
@@ -81,13 +82,14 @@ final class WebEditorSurfaceSettingsTests: XCTestCase {
             surface.setMeasure(700)
             surface.setLineHeight(1.6)
             surface.setTextAlign(.justified)
+            surface.setFonts(text: "Iowan Old Style", code: "Menlo")
         }
 
         XCTAssertEqual(surface.deliveredMessagesForTesting.count - messages, 3,
                        "config, colours and snippets once each")
         let css = surface.evaluatedScriptsForTesting.dropFirst(scripts)
             .filter { $0.hasPrefix("document.documentElement.style.setProperty") }
-        XCTAssertEqual(css.count, 4, "font size, measure, line height and alignment once each")
+        XCTAssertEqual(css.count, 6, "font size, measure, line height, alignment and both fonts once each")
     }
 
     /// A crashed web content process loses the page and everything it held.
@@ -120,8 +122,44 @@ final class WebEditorSurfaceSettingsTests: XCTestCase {
         signalReady()
 
         let css = surface.evaluatedScriptsForTesting.dropFirst(before)
-        XCTAssertEqual(css.filter { $0.contains("--chalk-measure', '700px'") }.count, 1)
-        XCTAssertEqual(css.filter { $0.contains("--chalk-text-align', 'justify'") }.count, 1)
+        XCTAssertEqual(css.filter { $0.contains(#""--chalk-measure", "700px""#) }.count, 1)
+        XCTAssertEqual(css.filter { $0.contains(#""--chalk-text-align", "justify""#) }.count, 1)
+    }
+
+    /// A picked family reaches the page quoted, with `EditorFont`'s generic
+    /// fallback; "Theme Default" sends an empty value, which removes the property.
+    func testFontsGoOutAndThemeDefaultClearsThem() {
+        signalReady()
+        let before = surface.evaluatedScriptsForTesting.count
+
+        surface.setFonts(text: "Iowan Old Style", code: nil)
+        surface.setFonts(text: nil, code: nil)
+
+        XCTAssertEqual(Array(surface.evaluatedScriptsForTesting.dropFirst(before)), [
+            WebEditorSurface.setPropertyScript("--chalk-font-pref", #""Iowan Old Style", system-ui"#),
+            WebEditorSurface.setPropertyScript("--chalk-code-font", ""),
+            WebEditorSurface.setPropertyScript("--chalk-font-pref", ""),
+        ])
+    }
+
+    /// Family names are the user's. Run the script against a stub `document` and
+    /// check the page receives exactly the value sent, with nothing injected.
+    func testAHostileFamilyNameArrivesAsOneValue() throws {
+        let family = "Evil'); pwned = 1; (\"\\ \u{2028}x"
+        let value = EditorFont.textCSSValue(family)
+        XCTAssertEqual(value, "\"Evil'); pwned = 1; (\\\"\\\\ \u{2028}x\", system-ui",
+                       "the CSS value escapes the quote and the backslash")
+        let context = try XCTUnwrap(JSContext())
+        context.evaluateScript("""
+            var got = []; var pwned = 0;
+            var document = { documentElement: { style: { setProperty: function (n, v) { got.push([n, v]); } } } };
+            """)
+        context.evaluateScript(WebEditorSurface.setPropertyScript(EditorFont.textVariable, value))
+
+        XCTAssertNil(context.exception)
+        XCTAssertEqual(context.objectForKeyedSubscript("pwned").toInt32(), 0)
+        XCTAssertEqual(context.objectForKeyedSubscript("got").toArray() as? [[String]],
+                       [[EditorFont.textVariable, value]])
     }
 }
 

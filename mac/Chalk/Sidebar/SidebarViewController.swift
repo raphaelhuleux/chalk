@@ -138,13 +138,17 @@ final class SidebarViewController: NSViewController {
     /// Location shows only its header row.
     private var collapsedLocationIDs: Set<String> = []
 
-    /// Undo for sidebar file moves. On the responder chain when the Library
-    /// has focus, while the editor's own Cmd+Z (CodeMirror history) wins when
-    /// the editor has focus. `moveFile` focuses the tree after a move so Cmd+Z
-    /// lands here. Internal, not private: `SidebarFileOperations` registers
-    /// undo for Duplicate and Move to Trash.
+    /// Undo for sidebar file operations. Cmd+Z reaches it through `undo(_:)` while the Library
+    /// has focus; the editor's own Cmd+Z (CodeMirror history) wins when the editor has focus.
+    /// Every operation focuses the tree afterwards so Cmd+Z lands here. Internal, not private:
+    /// `SidebarFileOperations` registers undo for Duplicate and Move to Trash.
     let fileUndoManager = UndoManager()
     override var undoManager: UndoManager? { fileUndoManager }
+
+    /// The menu's Undo, answered here: `undo:` otherwise reaches the window, whose own undo
+    /// manager is empty; overriding `undoManager` alone does not redirect the action.
+    @objc func undo(_ sender: Any?) { fileUndoManager.undo() }
+    @objc func redo(_ sender: Any?) { fileUndoManager.redo() }
 
     /// The row being renamed in place; its cell shows a text field. Internal
     /// so `SidebarRenameEditor` (same type, other file) drives the lifecycle.
@@ -919,7 +923,7 @@ final class SidebarViewController: NSViewController {
         let level = max(1, outlineView.level(forItem: item))
         if Self.isEmptyPlaceholder(node) {
             cell.endEditing(focusReturningTo: outlineView)
-            cell.configure(name: node.name, symbol: nil, chevronSymbol: nil, level: level,
+            cell.configure(name: node.name, chevronSymbol: nil, level: level,
                            prominent: false, isPlaceholder: true)
             return
         }
@@ -931,7 +935,6 @@ final class SidebarViewController: NSViewController {
         if renamingNode != node { cell.endEditing(focusReturningTo: outlineView) }
         cell.configure(
             name: node.name,
-            symbol: Self.symbol(for: node),
             chevronSymbol: node.isDirectory ? (item.isExpanded ? "chevron.down" : "chevron.right") : nil,
             level: level, prominent: prominent, isPlaceholder: false)
         // Inline rename: the name becomes a field with the selected pill, even
@@ -985,17 +988,6 @@ final class SidebarViewController: NSViewController {
         openDocumentURL = url
     }
 
-    private static func symbol(for node: FileNode) -> String {
-        // Thin monochrome outline glyphs.
-        if node.isDirectory { return "folder" }
-        switch node.url.pathExtension.lowercased() {
-        case "tex": return "function"
-        case "pdf": return "doc.richtext"
-        case "png", "jpg", "jpeg": return "photo"
-        default: return "doc.text"
-        }
-    }
-
     // MARK: - Create
 
     /// A non-colliding URL in `dir`: `Untitled.md`, then `Untitled 2.md`, ...
@@ -1024,6 +1016,7 @@ final class SidebarViewController: NSViewController {
             case .success(let url):
                 self.onOpenCreatedFile?(url)
                 self.reloadEveryLibrary(animated: false)
+                self.registerTrashUndo(of: url, isDirectory: false, actionName: "New File")
             }
         }
     }
@@ -1039,10 +1032,21 @@ final class SidebarViewController: NSViewController {
             switch result {
             case .failure(let error):
                 self.showFileOpFailure("Couldn\u{2019}t create the folder: \(error.localizedDescription)")
-            case .success:
+            case .success(let url):
                 self.reloadEveryLibrary(animated: false)
+                self.registerTrashUndo(of: url, isDirectory: true, actionName: "New Folder")
+                self.focusTree()
             }
         }
+    }
+
+    /// Undo of a creation: the new item goes to the Trash, not away for good, so a file that
+    /// gained text since stays recoverable.
+    private func registerTrashUndo(of url: URL, isDirectory: Bool, actionName: String) {
+        fileUndoManager.registerUndo(withTarget: self) { target in
+            target.moveToTrash(FileNode(url: url, name: url.lastPathComponent, isDirectory: isDirectory))
+        }
+        fileUndoManager.setActionName(actionName)
     }
 
     /// New File / New Folder items, shared by the folder-row and Location-header menus.
@@ -1123,10 +1127,11 @@ final class SidebarViewController: NSViewController {
     /// returned as the result (a collision rejects; an undo whose slot is
     /// re-occupied no-ops). The move runs off-main (`CoordinatedFileMove`) and
     /// reports through `completion`, which fires only when the pre-flight
-    /// passed. Focusing the tree afterwards points Cmd+Z at `fileUndoManager`.
+    /// passed. Focusing the tree afterwards points Cmd+Z at `fileUndoManager`;
+    /// a rename typed in a tab passes `focusesTree: false` to keep the editor's keyboard.
     @discardableResult
     func moveFile(from source: URL, to destination: URL, actionName: String,
-                  animated: Bool = false,
+                  animated: Bool = false, focusesTree: Bool = true,
                   completion: ((Bool) -> Void)? = nil) -> Bool {
         // Collision guard, except a case-only rename: on case-insensitive APFS
         // `fileExists` matches the source itself, so "notes.md" -> "Notes.md"
@@ -1151,7 +1156,7 @@ final class SidebarViewController: NSViewController {
                                 actionName: actionName, animated: animated)
             }
             self.fileUndoManager.setActionName(actionName)
-            self.focusTree()
+            if focusesTree { self.focusTree() }
             completion?(true)
             self.notifyFileWorkFinished()
         }
@@ -1707,3 +1712,19 @@ extension SidebarViewController {
     }
 }
 #endif
+
+/// Undo and Redo name and enable from the Library's own stack while the tree has focus.
+extension SidebarViewController: NSMenuItemValidation {
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(undo(_:)):
+            menuItem.title = fileUndoManager.undoMenuItemTitle
+            return fileUndoManager.canUndo
+        case #selector(redo(_:)):
+            menuItem.title = fileUndoManager.redoMenuItemTitle
+            return fileUndoManager.canRedo
+        default:
+            return true
+        }
+    }
+}

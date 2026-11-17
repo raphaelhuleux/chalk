@@ -444,6 +444,14 @@ final class GeneralSettingsViewController: NSViewController {
             control: makeSlider(range: Preferences.editorFontScaleRange, value: Preferences.editorFontScale,
                                 action: #selector(fontSlid)))
         fontRow = font
+        let textFace = SettingsRowView(
+            title: "Text Font",
+            control: makeFontMenu(families: FontFamilies.all, selected: Preferences.editorTextFont,
+                                  action: #selector(textFontChanged)))
+        let codeFace = SettingsRowView(
+            title: "Code Font", detail: "Code and math source",
+            control: makeFontMenu(families: FontFamilies.monospaced, selected: Preferences.editorCodeFont,
+                                  action: #selector(codeFontChanged)))
         let measure = SettingsRowView(
             title: "Text Width", detail: Self.measureReadout(Preferences.editorMeasure),
             control: makeSlider(range: Preferences.editorMeasureRange, value: Preferences.editorMeasure,
@@ -478,7 +486,39 @@ final class GeneralSettingsViewController: NSViewController {
         let hints = SettingsRowView(
             title: "Shortcut Hints", detail: "Suggest snippets while typing math",
             control: makeSwitch(isOn: Preferences.showSnippetHints, action: #selector(snippetHintsToggled)))
-        return [font, measure, lineHeight, alignment, headings, newDocuments, viewMode, hints]
+        return [font, textFace, codeFace, measure, lineHeight, alignment, headings, newDocuments, viewMode, hints]
+    }
+
+    /// "Theme Default" (no represented family), then the installed families. A stored family
+    /// that is no longer installed stays listed and selected, so opening Settings doesn't drop it.
+    private func makeFontMenu(families: [String], selected: String?, action: Selector) -> NSPopUpButton {
+        let button = NSPopUpButton(frame: .zero, pullsDown: false)
+        button.addItem(withTitle: "Theme Default")
+        button.menu?.addItem(.separator())
+        var names = families
+        if let selected, !names.contains(selected) { names.insert(selected, at: 0) }
+        for name in names {
+            button.addItem(withTitle: name)
+            button.lastItem?.representedObject = name
+        }
+        if let selected, let item = button.itemArray.first(where: { $0.representedObject as? String == selected }) {
+            button.select(item)
+        } else {
+            button.selectItem(at: 0)
+        }
+        button.target = self
+        button.action = action
+        return button
+    }
+
+    @objc private func textFontChanged(_ button: NSPopUpButton) {
+        Preferences.editorTextFont = button.selectedItem?.representedObject as? String
+        onChange?()
+    }
+
+    @objc private func codeFontChanged(_ button: NSPopUpButton) {
+        Preferences.editorCodeFont = button.selectedItem?.representedObject as? String
+        onChange?()
     }
 
     @objc private func snippetHintsToggled(_ toggle: NSSwitch) {
@@ -668,4 +708,21 @@ final class AcknowledgementsViewController: NSViewController {
         return ((view.subviews.first as? NSScrollView)?.documentView as? NSTextView)?.string ?? ""
     }
     #endif
+}
+
+/// Installed font families for the font pickers, read once per launch: the scan touches every
+/// face, and a font installed while Chalk runs shows after a relaunch.
+private enum FontFamilies {
+    static let all: [String] = NSFontManager.shared.availableFontFamilies
+        .filter { !$0.hasPrefix(".") }
+        .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+
+    /// Families with at least one fixed-pitch face.
+    static let monospaced: [String] = all.filter { family in
+        let members = NSFontManager.shared.availableMembers(ofFontFamily: family) ?? []
+        return members.contains { member in
+            guard member.count > 3, let traits = member[3] as? NSNumber else { return false }
+            return NSFontTraitMask(rawValue: traits.uintValue).contains(.fixedPitchFontMask)
+        }
+    }
 }

@@ -29,7 +29,7 @@
 .cm-tikz-error {
   /* CM6's base `.cm-line` padding, so the message lines up with the source. */
   padding: 0 2px 0 6px;
-  font-family: 'IBM Plex Mono', 'SF Mono', 'Menlo', monospace;
+  font-family: var(--chalk-code-font, 'IBM Plex Mono', 'SF Mono', 'Menlo', monospace);
   font-size: 0.8em;
   white-space: pre-wrap;
   text-align: left;

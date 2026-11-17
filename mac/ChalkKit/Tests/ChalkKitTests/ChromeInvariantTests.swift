@@ -222,6 +222,36 @@ final class ChromeInvariantTests: XCTestCase {
         XCTAssertFalse(rule("libraryListStartsAtTheChromeFloor").holds(layout))
     }
 
+    /// The outline list mirrors the Library's: on the titlebar floor while
+    /// windowed, never above it and never parked a header's height below it.
+    func testOutlineFloorRuleHoldsOnTheFloorAndFailsOffIt() {
+        var layout = macHealthy()
+        layout.outlineListTop = layout.reserveTop
+        XCTAssertTrue(rule("outlineListStartsAtTheChromeFloor").isEvidence(about: layout))
+        XCTAssertTrue(check("outlineListStartsAtTheChromeFloor", layout))
+        layout.outlineListTop = layout.reserveTop - 10
+        XCTAssertFalse(check("outlineListStartsAtTheChromeFloor", layout), "a heading under the titlebar")
+        layout.outlineListTop = layout.reserveTop + 48
+        XCTAssertFalse(check("outlineListStartsAtTheChromeFloor", layout), "a header's gap above the list")
+        layout.outlineListTop = nil
+        XCTAssertFalse(rule("outlineListStartsAtTheChromeFloor").appliesTo(layout),
+                       "no outline list (closed, or the slot shows only the PDF): nothing to measure")
+    }
+
+    /// A 1x screen snaps the label to whole points: its line can sit half a point further off
+    /// than on a 2x one, and the rule allows that half pixel, but no more.
+    func testTheLightsLineAllowsHalfADevicePixel() {
+        var layout = windowedWithLights()
+        layout.backingScale = 1
+        layout.nameLines = [layout.trafficLights!.midY + 1.4]
+        XCTAssertTrue(check("namesShareTheLightsLine", layout), "1x pixel snapping")
+        layout.backingScale = 2
+        XCTAssertFalse(check("namesShareTheLightsLine", layout), "on 2x the snap is only 0.25pt")
+        layout.backingScale = 1
+        layout.nameLines = [layout.trafficLights!.midY + 2]
+        XCTAssertFalse(check("namesShareTheLightsLine", layout), "a point past the snap is a defect")
+    }
+
     /// The names off the lights' line: the short titlebar after a full-screen exit put the
     /// lights 7pt above them (docs/issues/2026-11-16-tab-row-regressions.md).
     func testNamesOffTheLightsLineFail() {

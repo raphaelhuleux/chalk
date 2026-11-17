@@ -84,6 +84,28 @@ public enum DefaultFileType: String, CaseIterable, Sendable {
     public var language: EditorLanguage { EditorLanguage(fileExtension: rawValue) }
 }
 
+/// The user's editor faces: Settings' Text Font and Code Font. Nil means the theme's own face.
+public enum EditorFont {
+    /// Variable the page reads before each palette's text face (chalk-theme.css).
+    public static let textVariable = "--chalk-font-pref"
+    /// Variable editor-core reads before its monospace stack (code, inline code, math source).
+    public static let codeVariable = "--chalk-code-font"
+
+    /// `family` as a CSS `font-family` value, quoted and escaped (the name is the user's and may
+    /// hold `"` or `\`), then `generic` for a family uninstalled since it was picked. Empty for
+    /// nil, which removes the variable so the stylesheet's own stack applies.
+    public static func cssValue(family: String?, generic: String) -> String {
+        guard let family, !family.isEmpty else { return "" }
+        let escaped = family
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+        return "\"\(escaped)\", \(generic)"
+    }
+
+    public static func textCSSValue(_ family: String?) -> String { cssValue(family: family, generic: "system-ui") }
+    public static func codeCSSValue(_ family: String?) -> String { cssValue(family: family, generic: "monospace") }
+}
+
 /// Alignment of wrapped prose, pushed to the page as --chalk-text-align. `justified` works under
 /// CodeMirror's `white-space: pre-wrap` in both WebKit and Chromium.
 public enum EditorTextAlignment: String, CaseIterable, Sendable {
@@ -124,6 +146,8 @@ public enum Preferences {
     private static let editorMeasureKey = "chalk.editorMeasure"
     private static let editorLineHeightKey = "chalk.editorLineHeight"
     private static let textAlignmentKey = "chalk.textAlignment"
+    private static let editorTextFontKey = "chalk.editorFontFamily"
+    private static let editorCodeFontKey = "chalk.editorCodeFontFamily"
     private static let defaultFileTypeKey = "chalk.defaultFileType"
     private static let colorHeadingsKey = "chalk.colorHeadings"
     private static let compileOnSaveKey = "chalk.compileOnSave"
@@ -269,6 +293,31 @@ public enum Preferences {
             return EditorTextAlignment(rawValue: raw) ?? .left
         }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: textAlignmentKey) }
+    }
+
+    /// Settings' Text Font: a font family name, or nil for the theme's face. Empty reads as nil.
+    public static var editorTextFont: String? {
+        get { storedFontFamily(editorTextFontKey) }
+        set { setStoredFontFamily(newValue, editorTextFontKey) }
+    }
+
+    /// Settings' Code Font, for code, inline code and math source. Nil is the bundled IBM Plex Mono.
+    public static var editorCodeFont: String? {
+        get { storedFontFamily(editorCodeFontKey) }
+        set { setStoredFontFamily(newValue, editorCodeFontKey) }
+    }
+
+    private static func storedFontFamily(_ key: String) -> String? {
+        guard let name = UserDefaults.standard.string(forKey: key), !name.isEmpty else { return nil }
+        return name
+    }
+
+    private static func setStoredFontFamily(_ name: String?, _ key: String) {
+        if let name, !name.isEmpty {
+            UserDefaults.standard.set(name, forKey: key)
+        } else {
+            UserDefaults.standard.removeObject(forKey: key)
+        }
     }
 
     /// File type for new documents. Unknown raw values fall back to Markdown.
