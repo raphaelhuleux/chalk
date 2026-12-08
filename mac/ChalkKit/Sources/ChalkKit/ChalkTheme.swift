@@ -7,7 +7,7 @@ import CoreGraphics
 /// in web/src/chalk-theme.css must agree with `palette` (`PaletteParityTests`). Keep it
 /// Foundation/CoreGraphics only so `swift test` reaches it.
 public enum ChalkTheme: String, CaseIterable, Sendable {
-    case ink, atom, catppuccin, latex
+    case ink, atom, catppuccin, latex, things, code
 
     public var title: String {
         switch self {
@@ -15,13 +15,18 @@ public enum ChalkTheme: String, CaseIterable, Sendable {
         case .atom: return "Atom"
         case .catppuccin: return "Catppuccin"
         case .latex: return "LaTeX"
+        case .things: return "Things"
+        case .code: return "Code"
         }
     }
 
-    /// editor-core's `markdownStyle`: the LaTeX theme lays Markdown lists and quotes out by depth
-    /// so they align in its proportional font; the monospace themes keep styled source.
+    /// editor-core's `markdownStyle`: the proportional themes (LaTeX, Things) lay Markdown lists
+    /// and quotes out by depth so they align; the monospace themes keep styled source.
     public var markdownStyle: String {
-        self == .latex ? "typeset" : "source"
+        switch self {
+        case .latex, .things: return "typeset"
+        case .ink, .atom, .catppuccin, .code: return "source"
+        }
     }
 
     public var palette: ThemePalette {
@@ -30,6 +35,8 @@ public enum ChalkTheme: String, CaseIterable, Sendable {
         case .atom: return .atom
         case .catppuccin: return .catppuccin
         case .latex: return .latex
+        case .things: return .things
+        case .code: return .code
         }
     }
 }
@@ -185,6 +192,38 @@ extension ThemePalette {
         ghost: HexPair(dark: 0x4D4D4D, light: 0xC8C8C8),
         accent: HexPair(dark: 0x4F8FE6, light: 0x2875D9),
         shadow: HexPair(dark: 0x000000, light: 0x000000))
+
+    /// After the Things to-do app: neutral greys, white text, blue only as the accent (Things'
+    /// checkboxes). Dark is sampled from a Things 3 screenshot; light is matched by eye.
+    public static let things = derived(
+        editor: HexPair(dark: 0x262626, light: 0xFFFFFF),
+        chrome: HexPair(dark: 0x272727, light: 0xF6F6F6),
+        card: HexPair(dark: 0x2E2E2E, light: 0xFFFFFF),
+        raised: HexPair(dark: 0x3C3E42, light: 0xE9E9EB),
+        primary: HexPair(dark: 0xFFFFFF, light: 0x1A1A1A),
+        body: HexPair(dark: 0xFFFFFF, light: 0x1A1A1A),
+        secondary: HexPair(dark: 0xA8A8A8, light: 0x6B6B6B),
+        muted: HexPair(dark: 0x939393, light: 0x8A8A8A),
+        faint: HexPair(dark: 0x7D7D7D, light: 0xA5A5A5),
+        ghost: HexPair(dark: 0x616161, light: 0xC8C8C8),
+        accent: HexPair(dark: 0x67A8FA, light: 0x3D8AF7),
+        shadow: HexPair(dark: 0x000000, light: 0x1A1A1A))
+
+    /// A terminal: near-black (dark) or paper-white (light) behind SF Mono, with a phosphor-green
+    /// accent and ANSI-style syntax colours.
+    public static let code = derived(
+        editor: HexPair(dark: 0x0E1011, light: 0xFBFBF8),
+        chrome: HexPair(dark: 0x090A0B, light: 0xF0F0EC),
+        card: HexPair(dark: 0x16191A, light: 0xFFFFFF),
+        raised: HexPair(dark: 0x1B1F20, light: 0xE9E9E4),
+        primary: HexPair(dark: 0xF0F3F0, light: 0x101210),
+        body: HexPair(dark: 0xD3D8D3, light: 0x232623),
+        secondary: HexPair(dark: 0x9BA39C, light: 0x5D635E),
+        muted: HexPair(dark: 0x7D857E, light: 0x7A807B),
+        faint: HexPair(dark: 0x555C56, light: 0xA3A8A3),
+        ghost: HexPair(dark: 0x3C423D, light: 0xC6CAC5),
+        accent: HexPair(dark: 0x4FD675, light: 0x1D8A3A),
+        shadow: HexPair(dark: 0x000000, light: 0x101210))
 
     /// A full palette from a theme's base tones. The chrome and the tab row reuse the text ramp:
     /// labels are primary/muted, icons faint/ghost, the unsaved dot is the accent.

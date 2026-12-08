@@ -281,25 +281,11 @@ final class HeaderTabStrip: ThemedView {
             pendingItems = items
             return
         }
-        // Tab close is the one row change that animates (motion contract): if
-        // exactly one existing name is gone and nothing else changed shape, fade
-        // it out over motionFast, then rebuild. Opening, switching, renaming,
-        // and bulk closes rebuild instantly.
-        let newIDs = Set(items.map(\.id))
-        let removed = names.filter { !newIDs.contains($0.itemID) }
-        if removed.count == 1, stack.arrangedSubviews.count == items.count + 1, window != nil {
-            let closing = removed[0]
-            NSAnimationContext.runAnimationGroup({ context in
-                context.duration = ChalkMetrics.motionFast
-                closing.animator().alphaValue = 0
-            }, completionHandler: { [weak self] in
-                // Rebuild from latestItems, not the captured `items` (see the property).
-                guard let self else { return }
-                self.rebuild(self.latestItems)
-            })
-        } else {
-            rebuild(items)
-        }
+        // Every row change rebuilds at once, a close included: the frames are final in the
+        // frame the surface swaps, and the names slide to them (`slideNames`) with the
+        // underline (docs/motion.md "Tab switch"). A name fading out first would leave a
+        // hole and an unmarked row for the length of its fade.
+        rebuild(items)
     }
 
     #if DEBUG
@@ -433,11 +419,16 @@ final class HeaderTabStrip: ThemedView {
 
     private func rebuild(_ items: [TabItem]) {
         self.items = items
+        // Where each name stood, so the ones that stay can slide to their new place.
+        let moves = window != nil && chalkMotionAllowed
+        var previousX: [UUID: CGFloat] = [:]
+        if moves { for name in names { previousX[name.itemID] = name.frame.minX } }
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
         for item in items {
             stack.addArrangedSubview(HeaderTabName(item: item, strip: self))
         }
         invalidateIntrinsicContentSize()
+        if moves, !previousX.isEmpty { slideNames(from: previousX) }
 
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
@@ -448,6 +439,32 @@ final class HeaderTabStrip: ThemedView {
             (self.superview ?? self).layoutSubtreeIfNeeded()
             guard let active = self.activeName else { return }
             self.content.scrollToVisible(self.content.convert(active.bounds, from: active))
+        }
+    }
+
+    /// The rebuilt names start where their predecessors stood and slide home; a name with no
+    /// predecessor fades in. Layer animations only: the frames are final from the first frame,
+    /// so hit testing and the underline's target never lag the model.
+    private func slideNames(from previousX: [UUID: CGFloat]) {
+        stack.layoutSubtreeIfNeeded()
+        for name in names {
+            name.wantsLayer = true
+            guard let layer = name.layer else { continue }
+            let animation: CABasicAnimation
+            if let old = previousX[name.itemID] {
+                let delta = old - name.frame.minX
+                guard abs(delta) > 0.5 else { continue }
+                animation = CABasicAnimation(keyPath: "transform.translation.x")
+                animation.fromValue = delta
+                animation.toValue = 0
+            } else {
+                animation = CABasicAnimation(keyPath: "opacity")
+                animation.fromValue = 0
+                animation.toValue = 1
+            }
+            animation.duration = ChalkMetrics.motionFast
+            animation.timingFunction = ChalkMetrics.motionSlideCurve
+            layer.add(animation, forKey: "chalk.tab.arrive")
         }
     }
 
@@ -533,7 +550,7 @@ final class HeaderTabStrip: ThemedView {
         underlineSliding = true
         NSAnimationContext.runAnimationGroup({ context in
             context.duration = ChalkMetrics.motionFast
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            context.timingFunction = ChalkMetrics.motionSlideCurve
             underline.animator().frame = target
         }, completionHandler: { [weak self] in
             self?.underlineSliding = false

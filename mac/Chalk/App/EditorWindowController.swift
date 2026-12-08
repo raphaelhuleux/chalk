@@ -62,7 +62,7 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     /// (`NSWindow.appWindowForTesting`): a plain titled window has the short titlebar, where
     /// the lights sit elsewhere and every alignment check against them is vacuous.
     static func makeChromeWindow(contentRect: NSRect) -> NSWindow {
-        let window = NSWindow(
+        let window = EditorWindow(
             contentRect: contentRect,
             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
             backing: .buffered,
@@ -155,4 +155,19 @@ private final class TitlebarToolbarDelegate: NSObject, NSToolbarDelegate {
     /// the traffic lights above the band's centre line.
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier itemIdentifier: NSToolbarItem.Identifier,
                  willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? { nil }
+}
+
+/// The editor window. The page focuses its editor on every `init`, and WebKit forwards that
+/// as a first-responder request: it must not take the keyboard from a field someone is typing
+/// in (a new tab's name, the palette). The shell's own grab and a click still do. Refused
+/// here, not in the web view's `becomeFirstResponder`: by then the field has resigned.
+final class EditorWindow: NSWindow {
+    override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+        if let webView = responder as? EditorWebView, !webView.isTakingKeyboard,
+           let typing = firstResponder as? NSText, typing.isFieldEditor,
+           NSApp.currentEvent?.type != .leftMouseDown {
+            return false
+        }
+        return super.makeFirstResponder(responder)
+    }
 }

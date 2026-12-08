@@ -68,7 +68,7 @@ extension NSView {
 
     /// Apply `change` with implicit animation over `duration`, or at once where
     /// motion is not allowed.
-    func chalkAnimateStyle(over duration: TimeInterval, timing: CAMediaTimingFunctionName? = nil,
+    func chalkAnimateStyle(over duration: TimeInterval, timing: CAMediaTimingFunction? = nil,
                            _ change: @escaping () -> Void) {
         guard chalkMotionAllowed else {
             change()
@@ -76,7 +76,7 @@ extension NSView {
         }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = duration
-            if let timing { context.timingFunction = CAMediaTimingFunction(name: timing) }
+            if let timing { context.timingFunction = timing }
             context.allowsImplicitAnimation = true
             change()
         }
@@ -102,5 +102,36 @@ extension NSImageView {
         bitmap.wantsLayer = true
         bitmap.frame = frame
         return bitmap
+    }
+}
+
+/// A scroll view whose scroller always floats over the content and shows only while scrolling.
+/// With a mouse attached macOS gives every scroll view the legacy scroller, a permanent
+/// track that takes its width out of a narrow panel, and re-applies it on each
+/// preferred-style change; the setter refuses it.
+final class OverlayScrollView: NSScrollView {
+    override var scrollerStyle: NSScroller.Style {
+        get { .overlay }
+        set { super.scrollerStyle = .overlay }
+    }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        super.scrollerStyle = .overlay
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+}
+
+extension NSView {
+    /// Overlay scrollers for scroll views this app does not build (PDFKit's, a scrollable
+    /// text view's). The system puts the legacy style back on a preferred-style change, so
+    /// callers run this from `viewDidLayout`.
+    func chalkUseOverlayScrollers() {
+        if let scroll = self as? NSScrollView, scroll.scrollerStyle != .overlay {
+            scroll.scrollerStyle = .overlay
+        }
+        subviews.forEach { $0.chalkUseOverlayScrollers() }
     }
 }

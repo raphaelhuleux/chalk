@@ -41,7 +41,7 @@ final class ShortcutsSettingsViewController: NSViewController {
 
     private let library: SnippetLibrary
     private let searchField = NSSearchField()
-    private let scrollView = NSScrollView()
+    private let scrollView = OverlayScrollView()
     private let tableView = ShortcutsTableView()
 
     private var yours: [ShortcutRow] = []

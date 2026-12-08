@@ -40,6 +40,9 @@ final class Tab {
     /// The trailing slot shows this tab's compiled PDF while it is active (⌥⌘P, Compile).
     /// Per tab, unlike the outline, which the window keeps.
     var showsPDF = false
+    /// The size the surface had when it was last laid out on screen. A page left behind while
+    /// the column changed width still holds that layout when it comes back.
+    var lastShownSize: CGSize = .zero
     let surface: EditorSurface
     let controller: DocumentController
 

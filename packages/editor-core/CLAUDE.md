@@ -99,7 +99,10 @@ vertical-motion code; the jsdom twin for the logic level is
   `::after` trick). Don't add a second builder for Mixed, and don't make Mixed
   hide anything but math, images and tables. The host sends the DEFAULT in
   `editor-config.viewMode`; Cmd+: cycles one editor and a config push only
-  resets it when the default itself changed.
+  resets it when the default itself changed. Source's code look
+  (`sourceStyle: 'code'`, [src/editor/source-look.ts](src/editor/source-look.ts):
+  line numbers, code font) is a compartment that `applyViewMode` reconfigures,
+  so it follows the per-editor mode, not the host default.
 - **Callouts**: one renderer, two surface syntaxes. Quarto fenced divs in
   [md-callout-plugin.ts](src/editor/md-callout-plugin.ts) — numbered blocks key
   off an ID prefix (`::: {#thm-foo name="…"}`, prefixes thm/lem/cor/prp/cnj/def/exm/exr),

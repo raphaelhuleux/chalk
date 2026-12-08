@@ -303,3 +303,25 @@
   font-weight: 600;
   opacity: 0.85;
 }
+
+/* The line a jump landed on (reveal-jump.ts): a tint that fades. Background
+   only, so the line's height and CM6's height map are untouched. */
+.cm-editor .cm-line.cm-reveal-flash {
+  animation: cm-reveal-flash 900ms ease-out both;
+}
+
+@keyframes cm-reveal-flash {
+  0%,
+  25% {
+    background-color: color-mix(in srgb, var(--vscode-editorCursor-foreground, #4c8dff) 16%, transparent);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cm-editor .cm-line.cm-reveal-flash {
+    animation: none;
+  }
+}

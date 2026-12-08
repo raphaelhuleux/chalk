@@ -5,7 +5,8 @@ Written 2026-08-23 (the polish night). Companion to [ui-correctness.md](ui-corre
 
 ## Principles
 
-- The text surface never reflows mid-motion and never shows stale tiles. The webview's bounds change exactly once per transition, after the visible motion, under an opaque cover that outlives the async repaint (the sidebar settle is the proven pattern).
+- The text surface never reflows mid-motion and never shows stale tiles. The webview's bounds change exactly once per transition, BEFORE the visible motion, under a bitmap of its old pixels ("The covered flip" below).
+- When the motion stops, the transition is over. Nothing settles, fades or shifts afterwards.
 - One transition, one clock. Every element that moves in the same transition shares one duration token and one curve. The AppKit strip follows a duration carried in the notification payload; it never picks its own.
 - Motion explains geometry: panels slide from their resting edge; nothing teleports; a canceled transition rewinds cleanly (`.beginFromCurrentState`, idempotent settle).
 - Reduce Motion swaps slides for instant placement but keeps every correctness cover (a mismatch flash is a bug, not a motion).
@@ -15,23 +16,44 @@ Written 2026-08-23 (the polish night). Companion to [ui-correctness.md](ui-corre
 
 | Token | Value | Curve | Used by |
 | --- | --- | --- | --- |
-| `motionTab` | 0.10 | ease-out | tab hover fills, dirty-dot/close swap |
-| `motionFast` | 0.15 | ease-out | tab close, tab switch cross-fade, the active underline's slide, band fade-in after fullscreen, cover fades |
+| `motionTab` | 0.10 | ease-out | tab hover fills, dirty-dot/close swap, tab switch cross-fade |
+| `motionFast` | 0.15 | ease-out | the active underline's slide (on `motionSlideCurve`), band fade-in after fullscreen, cover fades |
 | `motionStandard` | 0.20 | ease-in-out | zen chrome fade, appearance cross-dissolve, sheets |
 | `motionDropTarget` | 0.07 | ease-out | the tab-drag drop indicator moving between zones (VS Code's value) |
-| `motionSidebar` | 0.22 | ease-out | sidebar slide: column, editor content translation, AppKit strip, chip inset (new token; replaces the hardcoded 0.13/0.18 pair) |
-| auto-hide | 0.22 | ease-out | band/pill auto-hide (existing; aligns with `motionSidebar`) |
+| `motionSidebar` | 0.26 | `motionSlideCurve` | every panel slide: the Library column, the trailing slot, the editor content translation, the chip inset |
+| auto-hide | 0.22 | `motionSlideCurve` | band/pill auto-hide |
+| `motionSlideCurve` | cubic-bezier(0.2, 0.9, 0.3, 1) | | everything that slides: most of the travel in the first third, then a long settle. The named ease-out is too flat for a slide and read as sluggish. |
 
 No springs on anything that moves the webview or its cover; springs overshoot and the cover cannot overshoot a remote layer.
 
+## The covered flip
+
+How a panel that resizes the text column moves (the Library, the trailing slot). Since 2026-12-08; it replaces "slide the frozen old layout, then reflow under a cover", whose reflow came after the motion and showed as a 150 ms ghost at rest.
+
+1. Ask: snapshot the page's old pixels and have the page say where its text column starts (`measureTextLeading`). Nothing on screen changes.
+2. Reflow: the bitmap goes over the pixels it was taken from, inside the content view; the frames take their FINAL layout in one pass; the panel and the content are drawn back where they came from by a held translation (`chalkHoldSlide`). The page reflows once, hidden.
+3. Motion, once the page has painted (two in-page rAFs): the panel and the content slide home on `motionSidebar`, the bitmap riding the content and fading over `motionFast`. The old and the new layout cross-fade while they travel, lined up on the text column, so only what really differs (a centred equation, a re-wrapped line) dissolves.
+4. End: the held animations come off; the frames were already right.
+
+What building it taught:
+
+- The wait before the motion is latency on a key press: measured 30 to 65 ms. The gate's backstops are short there (`WebPaintGate.Timing.beforeMotion`: 0.08 s for the snapshot, 0.12 s for the paint); past them the slide runs uncovered rather than late.
+- The offset between the two layouts cannot come from frames alone: the page centres its column inside the scroller, whose width depends on a scrollbar only the page knows about. A 5 pt error doubles every line for the length of the fade, so the page is asked (before the reflow and right after it); the frame arithmetic is the fallback.
+- A closing panel keeps its frame until its slide ends and parks afterwards. AppKit stops drawing the text of a view whose frame has left the window, so a panel parked up front slid out empty.
+- The band's cut-out for the trailing slot covers the slot's whole open rect while it slides (`outlinePanelFrame`); following the frame painted the band over a panel still on screen.
+- `chalkSlide` without an explicit start read the presentation layer, which had not yet seen a transform written in the same turn: the Library popped in at its place instead of sliding. A slide that has a known start passes it.
+- A toggle mid-slide reverses the slide's TARGET (`isSidebarHeadedVisible`), not the placement it happens to have reached, and the slide in flight lands on its target at once.
+
 ## Transitions
 
-### Sidebar show/hide (both platforms, one code path)
+### Sidebar show/hide
 
-Moves: the Library column (translation), the editor content (translation by the centered-column delta), the tab chips' leading inset (same clock, target posted at slide START in the payload).
-Never moves: the webview's bounds (frozen width until settle), the band frame, the pill.
-Settle: display mode snapped without animation up front; after the slide, snapshot cover -> single reflow -> fade after two in-page rAFs; release armed BEFORE any async step, so a missing snapshot degrades to a covered reflow, never a stuck width.
-Test: `SidebarSlideContractTests` (bounds frozen, one reflow, release under a dead snapshotter, rapid re-toggle cancels), transition matrix equality with the fresh state.
+Moves: the Library column, the editor content (by the text column's own travel) and the tab chips' leading inset, all at the start of the motion, on one clock.
+Never moves: the band frame, the pill. The webview's bounds change once, in the flip's reflow.
+Showing snaps the whole placement in the reflow, with the column held off screen. Hiding gives the editor the column's room in the reflow and hides the column when its slide ends.
+Test: `SidebarSlideContractTests` (nothing changes in the turn of the ask, the reflow lands before the motion with the content held, one reflow per transition, the slide still runs under a dead snapshotter or paint gate, a rapid re-toggle lands the first slide and discards its late answer), transition matrix equality with the fresh state.
+
+The notes below predate the covered flip; the freeze and the post-slide settle they describe are gone, the cancel epoch and the strip's clock still hold.
 
 Implemented 2026-08-24 (C1); what building it taught:
 
@@ -48,8 +70,12 @@ AppKit shell (2026-10-16), what porting it taught:
 
 ### Tab switch
 
-- Moves: an alpha cross-fade between the outgoing and incoming surface views over `motionFast`, with both views hosted for the duration of the fade; and, since Paper (2026-08-24), the accent underline SLIDES to the new name on the same clock, ease-out.
-- Never moves: the geometry of either surface, and the incoming surface already carries the current theme and chrome-top inset before it becomes visible. The names themselves never move — only the mark under them.
+A tab CLOSE rebuilds the row in the same frame the surface swaps: the frames are final at once, the neighbours slide into the gap and the underline slides to the new active name. No name fades out first; that left a hole and an unmarked row for 150 ms.
+
+Every rebuild is a FLIP (`HeaderTabStrip.slideNames`): a name that stays starts where its predecessor stood and slides home over `motionFast` on `motionSlideCurve`; a name with no predecessor (a new tab) fades in on the same clock. Layer animations only, so hit testing and the underline's target are never behind the model. Reduce Motion: none.
+
+- Moves: an alpha cross-fade between the outgoing and incoming surface views over `motionTab`, with both views hosted for the duration of the fade; and, since Paper (2026-08-24), the accent underline SLIDES to the new name on the same clock, ease-out.
+- Never moves: the geometry of either surface, and the incoming surface already carries the current theme and chrome-top inset before it becomes visible. The names move only as far as the rebuild moves them (the active name's reserved slot), by the FLIP above.
 - Test: both views hosted during the fade and exactly one after it, plus the theme and inset ordering; `TabNameRowTests` pins the underline's placement and that it slides on a SWITCH and stays still on any other rebuild.
 
 The underline belongs to the ROW, not to a tab, and that is what makes the slide possible: every model change rebuilds the names, so a per-tab accent could only ever blink. What building it taught:
@@ -63,7 +89,7 @@ Implemented 2026-08-24 (C2); what building it taught:
 - AppKit (2026-10-16): a new tab's `WKWebView` composites one WHITE frame when its page process first paints, and alpha 0 on the web view did not stop it (the content is a remote layer). The surface keeps an opaque editor-toned cover over the web view until the page reports `ready` and has painted two frames (`PrePaintCoverView`, lifted on a double rAF with a 0.5 s backstop).
 - AppKit (2026-10-16): for the same reason an alpha cross-fade between two surfaces cut in one frame. The fade is on a BITMAP of the outgoing page (`EditorSurface.captureSnapshot`): the incoming goes in under the outgoing, which keeps the screen until its snapshot lands (a 0.1 s backstop gives up on a page that is not up), then the bitmap replaces it on top and fades out over `motionFast`. A rapid switch back keeps the outgoing, as before.
 - AppKit (2026-10-16): a tab reinstalled after the column widened behind it (a zen round trip hid the Library) showed WebKit's unpainted strip in the construction-time under-page colour for three frames. `underPageBackgroundColor` now follows every appearance push, in the theme's editor tone, so an exposed strip is invisible.
-- Tab CLOSE keeps its instant surface swap: `performClose` tears the closing surface down before the neighbor activates, so there is no outgoing view to fade — the close's motion is the chip fade (`motionTab`/`motionFast`), as the tokens table always said.
+- Tab CLOSE keeps its instant surface swap: `performClose` tears the closing surface down before the neighbor activates, so there is no outgoing view to fade. The close's motion is the underline's slide.
 - The ordering rule is pinned by a DEBUG event trail on the activate path (appearance, chrome-top, install), not by intercepting the webview — install is the moment a surface can first become visible, so "dressed before install" is the testable form of "dressed before visible".
 
 ### Zen / normal (focus and typewriter change only the writing surface)
@@ -107,9 +133,27 @@ Test: transition matrix equality windowed<->fullscreen; the screenshot diff lane
 
 ### Outline panel
 
-Slides from the trailing edge over `motionSidebar`, the content column pushing or the panel overlaying per `outlinePanelPushMinimumEditorWidth`. AppKit (2026-10-16): the panel's view is layer-backed and laid out at its off-screen start before the animated pass; without the layer its own frame snapped to the final place while its layer-backed children slid in, a dark block one frame ahead of them.
+Slides from the trailing edge over `motionSidebar`, the content column pushing or the panel overlaying per `outlinePanelPushMinimumEditorWidth`. Where it pushes it is a covered flip (`setSlotVisible`); an overlaying slot moves no text and just slides. Animating the layout instead let the page jump to its final wrap a few frames in, beside a blank gap the panel had not reached. AppKit (2026-10-16): the panel's view is layer-backed and laid out at its off-screen start before the slide; without the layer its own frame snapped to the final place while its layer-backed children slid in, a dark block one frame ahead of them.
+
+A second panel arriving in an open slot whose column stays pushed is a covered flip too (`presentSlot`): the column is pinned ahead to the width the refitted slot will leave it, reflows hidden, and then the slot widens on the slide's clock. `isSlotRefitDeferred` keeps layout passes from refitting the slot before that.
 
 The outline and the PDF share that slide when the slot is closed. In an open slot, the second panel arrives on the same clock: the slot widens against the editor and clips, so the outline slides in from the window edge pushing the PDF left, and the PDF is uncovered from under the slot's leading edge. Closing one runs it backwards.
+
+### A tab shown at a new width
+
+A background tab's page keeps the layout of the width it last had. Brought forward after the column changed (a panel opened, the window resized), it is covered in the editor's tone until it has painted (`EditorSurface.coverUntilNextPaint`, decided by `Tab.lastShownSize`), and on a switch the outgoing bitmap holds until then (0.15 s backstop), so the old layout never shows for a frame.
+
+### Jump to a line
+
+Outline, Quick Open and SyncTeX jumps (`revealJump` in editor-core, both hosts). The jump itself is CodeMirror's instant scroll; the text then glides the last 96 px into place over 220 ms (cubic ease-out) and the target line carries a tint that fades over 0.9 s. Only the last stretch is travelled, so a far jump never scrolls through unmeasured text. The glide steps are relative, so typewriter recentring composes with it, and any wheel, pointer or key input stops it. The landing is read off the scroll event: CodeMirror applies a scroll target after every measure request has run. Reduce Motion: no glide, no tint animation.
+
+### Editor scroll thumb (Mac)
+
+WebKit's scrollbar is off in the native shell: it took its width out of the scroller, so it shifted the centred column and jumped across the page in every panel slide. `web/src/overlay-scrollbar.ts` draws a thumb over the text that fades in on scroll or when the pointer is at the trailing edge and out 0.9 s later.
+
+### Library folders
+
+A folder row's click expands or collapses through the outline view's animator over `motionFast`: the rows below slide, the children fade.
 
 ### Tab drag between groups
 
@@ -125,6 +169,8 @@ Existing 0.10 fade + 6 pt rise + 0.97 scale is kept; Reduce Motion instant.
 Existing 0.22 translate+fade is kept; zen stands the band down, so auto-hide never slides it there (`applyChromeAutoHideState`). Only wheel and trackpad scrolling hides the chrome. Scrolling back up reveals it when it is quick (`ChromeAutoHidePolicy.flickDistance` within `flickWindow`, 100 pt in 0.25 s) or long (`revealDistance`, 300 pt); a pause of `pauseReset` (0.4 s) starts a new gesture, so the slow drift of re-reading never adds up to a reveal.
 
 ## Verification
+
+- Recorded, frame by frame: `scripts/screenshots/winrec.swift` with `CHALK_DEBUG_SCRIPT` and `CHALK_DEBUG_TRACE`. Lay the frames of one transition side by side and read them; a jump, a ghost or a panel sliding empty is plain there and invisible in any still. The window must be unobscured: an occluded window stops painting and the page's rAF gate never answers.
 
 - Contract tests: `ChalkTests/SidebarSlideContractTests`, the ordering probes, and `ChromeTransitionMatrixTests` equality with fresh layouts.
 - Real pixels: `scripts/ui-transition-diff.sh` (fresh state vs same state reached through a path; zero-diff oracle).

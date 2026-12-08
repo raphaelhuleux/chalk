@@ -1,36 +1,40 @@
 import AppKit
 
-/// The one translation the sidebar slide moves things by (docs/motion.md
-/// "Sidebar show/hide"): the Library column and the frozen editor content, on
-/// one clock. The model value lands at once and the presentation glides, so a
-/// reader of the layer sees the slide's end state the same turn it starts.
+/// The translation a covered slide moves things by (docs/motion.md "The
+/// covered flip"): the Library column, the trailing slot and the editor
+/// content, on one clock and one curve. The frames are already final; only
+/// the presentation travels.
 extension CALayer {
-    static let chalkSlideKey = "chalk.sidebar.slide"
+    static let chalkSlideKey = "chalk.slide"
 
-    /// Glide to a horizontal translation of `x` over `duration`, from wherever
-    /// the layer is on screen right now (a cancelled slide continues from its
-    /// presentation, not from its old model).
-    func chalkSlide(toTranslationX x: CGFloat, over duration: TimeInterval) {
-        let from = ((presentation() ?? self).value(forKeyPath: "transform.translation.x") as? CGFloat) ?? 0
-        removeAnimation(forKey: Self.chalkSlideKey)
-        transform = CATransform3DMakeTranslation(x, 0, 0)
+    /// Draw the layer `x` away from its frame until a slide or `chalkEndSlide`
+    /// takes over. An animation, not a model transform: AppKit resets a
+    /// layer-backed view's layer transform whenever it lays the view out.
+    func chalkHoldSlide(atTranslationX x: CGFloat) {
+        chalkSlide(fromTranslationX: x, toTranslationX: x, over: 3600)
+    }
+
+    /// Glide from a translation of `from` to `x` over `duration`. Without
+    /// `from` it starts where the layer is on screen right now, so a slide
+    /// that replaces another continues from its presentation.
+    func chalkSlide(fromTranslationX from: CGFloat? = nil, toTranslationX x: CGFloat,
+                    over duration: TimeInterval) {
+        let start = from
+            ?? ((presentation() ?? self).value(forKeyPath: "transform.translation.x") as? CGFloat) ?? 0
         let animation = CABasicAnimation(keyPath: "transform.translation.x")
-        animation.fromValue = from
+        animation.fromValue = start
         animation.toValue = x
         animation.duration = duration
-        animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        animation.timingFunction = ChalkMetrics.motionSlideCurve
         // The presentation holds the end state until `chalkEndSlide`, whatever
-        // the model says: AppKit resets a layer-backed view's layer transform
-        // when it lays the view out, and the hide re-lays the editor column
-        // out in the slide's completion. With a removed-on-completion
-        // animation the content then snapped to the untranslated frame for
-        // the frames before the settle's snapshot arrived.
+        // the model says (see `chalkHoldSlide`): a layout pass in the slide's
+        // completion must not snap the content for the frames before the end.
         animation.isRemovedOnCompletion = false
-        animation.fillMode = .forwards
+        animation.fillMode = .both
         add(animation, forKey: Self.chalkSlideKey)
     }
 
-    /// Stop a slide where it is and land the identity: the cancel lane.
+    /// Stop a slide where it is and land the identity.
     func chalkEndSlide() {
         removeAnimation(forKey: Self.chalkSlideKey)
         transform = CATransform3DIdentity

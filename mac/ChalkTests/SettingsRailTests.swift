@@ -31,12 +31,12 @@ final class SettingsRailTests: XCTestCase {
                        "an empty catalog collapses the whole LaTeX Shortcuts rail")
     }
 
-    /// The General pane's Editor section: ten rows, each rendering its label.
+    /// The General pane's Editor section: eleven rows, each rendering its label.
     func testEditorSectionListsEverySetting() {
         let vc = GeneralSettingsViewController()
         XCTAssertEqual(vc.rowTitlesForTesting(section: 1),
                        ["Text Size", "Text Font", "Code Font", "Text Width", "Line Spacing", "Alignment",
-                        "Color Markdown Headings", "New Documents", "View Mode", "Shortcut Hints"])
+                        "Color Markdown Headings", "New Documents", "View Mode", "Source as Code", "Shortcut Hints"])
         XCTAssertEqual(vc.rowTitlesForTesting(section: 0), ["Appearance", "Theme", "Auto-hide Tabs", "Mark Outside Writes"])
     }
 

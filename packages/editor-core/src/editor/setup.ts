@@ -1,4 +1,5 @@
 import { EditorState, Extension } from '@codemirror/state';
+import { revealJumpExtension } from './reveal-jump';
 import {
   EditorView,
   keymap,
@@ -205,6 +206,7 @@ function buildExtensions(
     markdownTypesetCompartment.of(markdownTypesetExtension(editorConfig.markdownStyle)),
     // Outside previewCompartment: marks show in all three view modes.
     aiMarksExtension(),
+    revealJumpExtension(),
     aiMarksPaintCompartment.of(aiMarksPaint(editorConfig.aiMarks)),
     snippetHintsExtension(editorConfig.snippetHints),
   ];
@@ -256,7 +258,7 @@ function buildExtensions(
       // After mathRegionsField, which it reads.
       texStyleRegionsField,
       texDecorationsPlugin(),
-      viewModeExtension(texSets, editorConfig.viewMode),
+      viewModeExtension(texSets, editorConfig.viewMode, editorConfig.sourceStyle),
       texFormatKeymap,
       // Up/Down stop ON a collapsed fence line and reveal it; the math keymap
       // steps INTO collapsed math. Their firing conditions are disjoint.
@@ -321,7 +323,7 @@ function buildExtensions(
     // Nested fence languages only. Outside previewCompartment so code keeps
     // its colours in source mode.
     syntaxHighlighting(codeHighlightStyle),
-    viewModeExtension(mdSets, editorConfig.viewMode),
+    viewModeExtension(mdSets, editorConfig.viewMode, editorConfig.sourceStyle),
     mdFormatKeymap,
     // Outliner (folds, subtree moves, item keys): docs/specs/2026-11-07-markdown-outliner.md.
     // Folds are user state, outside previewCompartment, so all view modes keep them.

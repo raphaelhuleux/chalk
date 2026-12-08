@@ -7,6 +7,7 @@
  * Editor → host:  port.send(msg)  →  webkit.messageHandlers.chalkHost.postMessage
  * Host → editor:  Swift evaluates window.__chalkHost.receive(msg)  →  onMessage
  */
+import { attachOverlayScrollbar } from './overlay-scrollbar';
 import {
   createRequestChannel,
   mountEditor,
@@ -263,6 +264,7 @@ function boot(): void {
   // Opt-in: the native shell injects this flag at document start; without a
   // consumer each scrolled frame would cost an IPC post for nothing.
   if (window.__chalkWantsScrollTelemetry) attachScrollReporter(root);
+  attachOverlayScrollbar(root);
 
   window.__chalkEditor = {
     copySelection: () => editor.getSelectionText(),

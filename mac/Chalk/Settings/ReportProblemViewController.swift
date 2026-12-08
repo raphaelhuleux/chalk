@@ -156,7 +156,7 @@ final class ReportProblemViewController: NSViewController, NSTextViewDelegate {
 
     /// A rounded card holding a text view.
     private static func makeTextScroll(_ textView: NSTextView, editable: Bool, font: NSFont, color: NSColor) -> NSScrollView {
-        let scroll = NSScrollView()
+        let scroll = OverlayScrollView()
         scroll.wantsLayer = true
         scroll.layer?.cornerRadius = 8
         scroll.layer?.cornerCurve = .continuous

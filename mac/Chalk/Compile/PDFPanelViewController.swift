@@ -62,7 +62,7 @@ final class PDFPanelViewController: NSViewController {
     private let logScroll = NSTextView.scrollableTextView()
     private let issuesRule = FlippedView()
     private let issuesStack = NSStackView()
-    private let issuesScroll = NSScrollView()
+    private let issuesScroll = OverlayScrollView()
     private var issuesHeight: NSLayoutConstraint?
 
     private(set) var shownPDF: URL?
@@ -90,6 +90,11 @@ final class PDFPanelViewController: NSViewController {
         let root = ChromeToneView()
         root.onAppearanceChange = { [weak self] in self?.refreshColors() }
         view = root
+    }
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        view.chalkUseOverlayScrollers()
     }
 
     override func viewDidLoad() {

@@ -36,7 +36,8 @@ It comes as a native Mac app and as a VS Code extension, built on one editor eng
 **VS Code extension**
 
 - Opens `.tex`, `.md` and `.qmd` files in the Chalk editor.
-- Builds LaTeX with your LaTeX Workshop recipe, on save or with Cmd+Alt+B; a click in the PDF jumps back to the source.
+- Builds LaTeX with your LaTeX Workshop recipe, on save or with Cmd+R as in the Mac app (Ctrl+Alt+B on Windows and Linux); Cmd+Alt+P opens the PDF, and a click in it jumps back to the source.
+- Cmd+Alt+; switches a file between Chalk and the text editor.
 - Not yet: jumping from the source to the PDF.
 
 ![The Chalk editor showing a .tex file inside VS Code](docs/images/vscode.png)

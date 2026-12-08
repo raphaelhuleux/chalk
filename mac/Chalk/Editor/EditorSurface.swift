@@ -44,6 +44,13 @@ protocol EditorSurface: AnyObject {
     /// Calls back once the page has painted twice (two animation frames): the gate a covered
     /// transition waits on before lifting its cover. A fixed delay would race the async repaint.
     func afterNextPaint(_ completion: @escaping () -> Void)
+    /// Hide the page behind the editor's tone until it has painted again: for a surface that
+    /// comes back on screen at a size its last painted frame was not laid out for.
+    func coverUntilNextPaint()
+    /// Where the text column starts, in the surface view's coordinates, as the page lays it out
+    /// right now; nil when nothing is up. A covered flip lines the old layout up with the new
+    /// one on it. Not a HostPort message.
+    func measureTextLeading(_ completion: @escaping (CGFloat?) -> Void)
 
     /// Live, debounced outline pushes to `onOutline` for the persistent panel. Off installs no
     /// listener, so keystrokes pay nothing.

@@ -30,10 +30,10 @@ final class RootSplitViewController: NSViewController {
     let locationStore: LocationStore
 
     // The columns. Hand-laid rather than an NSSplitView: the sidebar slide
-    // translates the columns while the webview keeps its bounds, which a
+    // translates the columns over frames that are already final, which a
     // split view's own resize animation cannot do (docs/motion.md). The
     // sidebar sits ABOVE the editor column so a sliding Library covers the
-    // frozen content's overhang.
+    // content that starts its slide under it.
     private let sidebarColumn = FlippedView()
     private let editorColumn = FlippedView()
     private var sidebarColumnWidth: NSLayoutConstraint!
@@ -48,15 +48,16 @@ final class RootSplitViewController: NSViewController {
     private var sidebarDragStartWidth: CGFloat = 0
 
     // The sidebar slide's state (docs/motion.md "Sidebar show/hide").
-    /// The column mid-slide, nil at rest.
-    /// Bumped by every cancel: a completion or a settle callback from an
+    /// Bumped by every cancel: a completion or a gate callback from an
     /// older slide must do nothing to the newer one.
     private var sidebarSlideEpoch = 0
+    /// The covered flip's gate, from the ask to the end of the motion.
     private var sidebarSlideSettle: WebPaintGate?
-    /// True from a slide's start to its completion: the band's layout pass
-    /// must not re-post the still-tiled divider mid-hide.
+    /// True from the ask to the slide's end: the band's layout pass must not
+    /// post a divider the chips are not at yet (before the motion) or have
+    /// already left (mid-hide).
     private var isSidebarSliding = false
-    /// Tags the one layout pass a show's placement snap runs, so the chips'
+    /// Tags the band layout pass that starts a show's motion, so the chips'
     /// inset rides the slide's clock instead of snapping.
     private var pendingStripSlideDuration: TimeInterval?
 
@@ -749,7 +750,7 @@ final class RootSplitViewController: NSViewController {
             change()
             return
         }
-        view.chalkAnimateStyle(over: ChalkMetrics.motionAutoHide, timing: .easeOut, change)
+        view.chalkAnimateStyle(over: ChalkMetrics.motionAutoHide, timing: ChalkMetrics.motionSlideCurve, change)
     }
 
     private func setPointerInTopBand(_ inside: Bool) {
@@ -1242,155 +1243,165 @@ final class RootSplitViewController: NSViewController {
 
     static let resizeGripWidth: CGFloat = 8
 
-    /// Run a Library show/hide with a short slide; Reduce Motion snaps instantly.
+    /// Run a Library show/hide as a covered flip (docs/motion.md "Sidebar
+    /// show/hide"); Reduce Motion snaps instantly.
     ///
     /// The editor is a WKWebView, which paints asynchronously in the
-    /// web-content process, so any bounds change near the animation flashes
-    /// stale tiles at the wrong layout. The visible slide therefore never
-    /// touches the webview's bounds: the width is frozen at its current value
-    /// and the content is translated instead (`contentShift`). The one real
-    /// reflow runs after the slide, while everything is stationary, under a
-    /// `takeSnapshot` image of the settled content (`settleSidebarSlide`).
+    /// web-content process, so a bounds change inside the animation flashes
+    /// stale tiles at the wrong layout. The column therefore reflows once,
+    /// BEFORE anything moves, under a bitmap of its old pixels
+    /// (`WebPaintGate`); then the Library and the new layout slide together,
+    /// the bitmap riding the text and fading. When the motion stops, the
+    /// transition is over.
     private func animateSidebar(show: Bool) {
         // Zen owns the chrome: panels do not open into it, whichever lane
         // asked (Cmd+J, the pill, a test step). The way out is leaving zen.
         // `UIState.applying` encodes the same refusal.
         if show, isZen { return }
-        // One code path (docs/motion.md "Sidebar show/hide"): a dead
-        // snapshotter degrades to a covered reflow on the backstop clock
-        // (WebPaintGate), never a stuck width. A rapid re-toggle lands
-        // mid-slide: finish the previous transition's bookkeeping first.
+        // A rapid re-toggle lands the transition in flight first, so this one
+        // starts from rest.
         cancelSidebarSlide()
+        guard show != isSidebarVisible else { return }
         guard motionAllowed, view.window != nil else {
             setSidebarVisible(show)
             return
         }
-        if show { animateSidebarIn() } else { animateSidebarOut() }
-    }
-
-    /// The placement snaps at slide start (its layout pass posts the chips'
-    /// new inset on the slide's clock); the column starts a width off screen
-    /// and slides in while the frozen editor content slides by `contentShift`.
-    private func animateSidebarIn() {
-        editor.freezeContentWidth()
-        pendingStripSlideDuration = ChalkMetrics.motionSidebar
-        setSidebarVisible(true)
-        pendingStripSlideDuration = nil
-        let width = sidebarColumn.frame.width
-        let shift = contentShift(sidebarWidth: width, showing: true)
-        // The frozen full-width content overhangs the (now narrower) column's
-        // leading edge; it stays visible there until the sidebar covers it.
-        editor.view.clipsToBounds = false
-        isSidebarSliding = true
-        let epoch = sidebarSlideEpoch
-        CATransaction.begin()
-        CATransaction.setCompletionBlock { [weak self] in
-            // A re-toggle canceled this slide; its bookkeeping is done and
-            // running the settle here would unfreeze mid-NEW-slide.
-            guard let self, epoch == self.sidebarSlideEpoch else { return }
-            self.isSidebarSliding = false
-            self.editor.view.clipsToBounds = true
-            self.applyBandLayout() // anything the slide guard held back
-            self.settleSidebarSlide()
-        }
-        sidebarColumn.layer?.transform = CATransform3DMakeTranslation(-width, 0, 0)
-        sidebarColumn.layer?.chalkSlide(toTranslationX: 0, over: ChalkMetrics.motionSidebar)
-        editor.slideContent(by: shift, over: ChalkMetrics.motionSidebar)
-        CATransaction.commit()
-    }
-
-    /// How far the visible text travels when the editor column resizes by one
-    /// sidebar width. The web content column is `Preferences.editorMeasure`
-    /// wide (the CSS px the host pushes into the page), centered while the
-    /// editor is wider than that and edge-anchored below the cap. So the
-    /// travel is the leading-edge move plus the inset change: Δ/2 when fully
-    /// wide, the full sidebar width when fully narrow, in between when the
-    /// toggle crosses the cap.
-    private func contentShift(sidebarWidth: CGFloat, showing: Bool) -> CGFloat {
-        let measure = CGFloat(Preferences.editorMeasure)
-        func inset(_ editorWidth: CGFloat) -> CGFloat {
-            max(0, (editorWidth - measure) / 2)
-        }
-        let wide = view.bounds.width          // editor width, sidebar hidden
-        let narrow = wide - sidebarWidth      // editor width, sidebar shown
-        let travel = sidebarWidth + inset(narrow) - inset(wide)
-        return showing ? travel : -travel
-    }
-
-    /// Mirror of `animateSidebarIn`, with the placement at the END: the real
-    /// column slides out first and the hide lands in the completion, where
-    /// the frozen content's screen rect is identical across the snap.
-    private func animateSidebarOut() {
-        let width = sidebarColumn.frame.width
-        let shift = contentShift(sidebarWidth: width, showing: false)
-        editor.freezeContentWidth()
-        // The chips ride the column's clock: the placement lands only in the
-        // completion, so post the target inset now; the slide guard keeps the
-        // layout passes in between from re-measuring the still-tiled divider.
-        isSidebarSliding = true
-        headerBar.setStripLeadingInset(0, animatedOver: ChalkMetrics.motionSidebar)
-        // The content's visual rect crosses the column's leading edge on its
-        // way out; the departing sidebar (stacked above) covers the seam.
-        editor.view.clipsToBounds = false
-        let epoch = sidebarSlideEpoch
-        CATransaction.begin()
-        CATransaction.setCompletionBlock { [weak self] in
-            guard let self, epoch == self.sidebarSlideEpoch else { return }
-            self.isSidebarSliding = false
-            self.editor.view.clipsToBounds = true
-            self.setSidebarVisible(false)
-            self.sidebarColumn.layer?.chalkEndSlide()
-            self.applyBandLayout() // after the snap: the divider is final
-            self.settleSidebarSlide()
-        }
-        sidebarColumn.layer?.chalkSlide(toTranslationX: -width, over: ChalkMetrics.motionSidebar)
-        editor.slideContent(by: shift, over: ChalkMetrics.motionSidebar)
-        CATransaction.commit()
-    }
-
-    /// Abort any in-flight slide so a new one starts from consistent state.
-    /// The epoch bump turns the canceled animation's completion into a no-op
-    /// and `cancel()` does the same for the settle's pending callbacks: a
-    /// stale snapshot or backstop must never act on the next slide's state.
-    private func cancelSidebarSlide() {
-        sidebarSlideEpoch += 1
-        sidebarSlideSettle?.cancel()
-        sidebarSlideSettle = nil
-        sidebarColumn.layer?.chalkEndSlide()
-        isSidebarSliding = false
-        if editor.isViewLoaded { editor.view.clipsToBounds = true }
-        editor.unfreezeContentWidth()
-    }
-
-    /// Post-slide settle: swap the frozen, translated webview for its real
-    /// layout in one stationary reflow, masked by an opaque cover carrying a
-    /// bitmap of the pixels on screen. `WebPaintGate` owns the ordering and
-    /// the guaranteed release (docs/motion.md "Sidebar show/hide"): the
-    /// release is armed before the snapshot is requested, so a snapshot that
-    /// never lands degrades to a covered reflow on the backstop clock, never
-    /// a stuck width or a naked reflow. The shield is `makeWebCover`.
-    private func settleSidebarSlide() {
         guard editor.isViewLoaded, let seams = coverSeams(for: .sidebarSlide) else {
-            // No webview to mask (no open tab): nothing can flicker; release now.
-            editor.unfreezeContentWidth()
+            // No webview to cover (no open tab): the slide runs at once.
+            beginSidebarSlide(show: show)
+            placeForSidebarSlide(show: show)
+            runSidebarSlide(show: show, done: {})
             return
         }
-        let editorView = editor.view
-        let settle = WebPaintGate(
+        beginSidebarSlide(show: show)
+        editor.prepareContentFlip()
+        let epoch = sidebarSlideEpoch
+        let gate = WebPaintGate(
             snapshotter: seams.snapshotter,
             paintGate: seams.paintGate,
             makeCover: { [weak self] image in
-                self?.makeWebCover(over: editorView, bitmap: image, of: seams.bitmapSource)
+                self?.editor.beginContentFlip(bitmap: image, of: seams.bitmapSource)
             },
-            reflow: { [weak self] in self?.editor.unfreezeContentWidth() })
-        sidebarSlideSettle = settle
-        settle.begin()
+            reflow: { [weak self] in
+                guard let self, epoch == self.sidebarSlideEpoch else { return }
+                self.placeForSidebarSlide(show: show)
+            },
+            reveal: { [weak self] _, done in
+                guard let self, epoch == self.sidebarSlideEpoch else { return done() }
+                self.runSidebarSlide(show: show, done: done)
+            },
+            timing: .beforeMotion)
+        sidebarSlideSettle = gate
+        gate.begin()
+    }
+
+    /// The slide's target while one is in flight: what a cancel lands on.
+    private var sidebarSlideTarget: Bool?
+    /// Where the Library is, or is on its way to: what a toggle reverses.
+    private var isSidebarHeadedVisible: Bool { sidebarSlideTarget ?? isSidebarVisible }
+
+    /// Slide start. Nothing on screen changes yet; the slide owns the chips'
+    /// inset from here, so a layout pass cannot snap them to a divider that
+    /// has not moved.
+    private func beginSidebarSlide(show: Bool) {
+        editor.landSlotTransition()
+        editor.hostOwnsContentFlip = true
+        sidebarSlideTarget = show
+        isSidebarSliding = true
+    }
+
+    /// The one reflow, under the cover: the frames land on the slide's final
+    /// layout, and the Library and the text are drawn back where they came
+    /// from until `runSidebarSlide` moves them. Showing snaps the whole
+    /// placement; hiding only gives the editor the column's room, and the
+    /// Library (stacked above) stays up for its slide out.
+    private func placeForSidebarSlide(show: Bool) {
+        if show {
+            setSidebarVisible(true)
+        } else {
+            editorLeadingToSidebar?.isActive = false
+            editorLeadingToEdge?.isActive = true
+            view.layoutSubtreeIfNeeded()
+        }
+        let width = sidebarColumn.frame.width
+        sidebarColumn.layer?.chalkHoldSlide(atTranslationX: show ? -width : 0)
+        guard editor.isViewLoaded else { return }
+        editor.holdContentFlip()
+        // The new layout starts where the old text stood, which is outside
+        // the editor's own bounds until the slide brings it home.
+        editor.view.clipsToBounds = false
+    }
+
+    /// The visible motion: the Library, the text and the chips on one clock.
+    private func runSidebarSlide(show: Bool, done: @escaping () -> Void) {
+        let duration = ChalkMetrics.motionSidebar
+        let width = sidebarColumn.frame.width
+        let epoch = sidebarSlideEpoch
+        // The chips ride the column's clock to the inset the final layout
+        // asks for; the slide guard has kept every pass since the start from
+        // posting it.
+        isSidebarSliding = false
+        pendingStripSlideDuration = duration
+        if show {
+            applyBandLayout()
+        } else {
+            // The column is still tiled for its slide out, so the pass would
+            // measure the old divider: ask for the inset of a band with none.
+            // Not 0: in full screen the row starts at the window's edge.
+            let target = BandLayout.resolve(
+                fullscreen: isMacFullscreen, zen: isZen, safeAreaTop: systemTitlebarHeight,
+                lastRealBandHeight: lastRealBandHeight, dividerX: 0, metrics: bandMetrics).chipLeadingInset
+            headerBar.setStripLeadingInset(target, animatedOver: duration)
+        }
+        pendingStripSlideDuration = nil
+        isSidebarSliding = true
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self] in
+            done()
+            // A re-toggle canceled this slide and landed it already.
+            guard let self, epoch == self.sidebarSlideEpoch else { return }
+            self.endSidebarSlide()
+        }
+        sidebarColumn.layer?.chalkSlide(fromTranslationX: show ? -width : 0,
+                                        toTranslationX: show ? 0 : -width, over: duration)
+        editor.runContentFlip(over: duration)
+        CATransaction.commit()
+    }
+
+    /// Land the slide on its target and release everything it held: the end
+    /// of the motion, and the cancel lane.
+    private func endSidebarSlide() {
+        guard let target = sidebarSlideTarget else { return }
+        sidebarSlideTarget = nil
+        sidebarSlideSettle = nil
+        isSidebarSliding = false
+        editor.hostOwnsContentFlip = false
+        if editor.isViewLoaded {
+            editor.endContentFlip()
+            editor.view.clipsToBounds = true
+        }
+        sidebarColumn.layer?.chalkEndSlide()
+        setSidebarVisible(target)
+        applyBandLayout() // anything the slide guard held back
+    }
+
+    /// Abort any in-flight slide so a new one starts from consistent state:
+    /// the canceled slide lands on its target at once. The epoch bump turns
+    /// its animation completion into a no-op and `cancel()` does the same for
+    /// the gate's pending callbacks: a stale snapshot or backstop must never
+    /// act on the next slide's state.
+    private func cancelSidebarSlide() {
+        sidebarSlideEpoch += 1
+        sidebarSlideSettle?.cancel()
+        endSidebarSlide()
     }
 
     @objc func cmdToggleSidebar(_ sender: Any? = nil) {
         // An explicit chrome interaction always brings the chrome back.
         revealChrome()
-        animateSidebar(show: !isSidebarVisible)
+        // Mid-slide the press reverses the slide's target, not the placement
+        // it happens to have reached.
+        animateSidebar(show: !isSidebarHeadedVisible)
     }
 
     /// One press can arrive over two lanes (the menu's key equivalent and the
@@ -1629,7 +1640,7 @@ final class RootSplitViewController: NSViewController {
         // below run a layout pass), cleared after, so only this toggle's real
         // change consumes it.
         editor.nextChromeTopGlideDuration = fade
-        if on, isSidebarVisible {
+        if on, isSidebarHeadedVisible {
             animateSidebar(show: false)
         }
         if on, editor.isOutlinePanelVisible {
@@ -1805,59 +1816,7 @@ final class RootSplitViewController: NSViewController {
                     nil)
         }
         #endif
-        return liveWebPaintSeams().map { ($0.snapshotter, $0.paintGate, $0.bitmapSource) }
-    }
-
-    /// The live editor surface's covered-transition seams: a bitmap of the
-    /// pixels on screen, and the surface's own paint gate. With several groups,
-    /// every pane: one bitmap of the pane area, released once all have painted,
-    /// so an unfocused pane never shows bare background under the cover.
-    private func liveWebPaintSeams() -> (snapshotter: WebPaintGate.Snapshotter,
-                                         paintGate: WebPaintGate.PaintGate,
-                                         bitmapSource: NSView)? {
-        guard let surface = editor.activeSurface, surface.view.window != nil else { return nil }
-        let others = editor.otherShownSurfaces.filter { $0.view.window != nil }
-        guard !others.isEmpty else {
-            return (surface.captureSnapshot, surface.afterNextPaint, surface.view)
-        }
-        let host = editor.paneHostView
-        let surfaces = [surface] + others
-        let snapshotter: WebPaintGate.Snapshotter = { done in
-            var images: [NSImage?] = Array(repeating: nil, count: surfaces.count)
-            var pending = surfaces.count
-            for (index, surface) in surfaces.enumerated() {
-                surface.captureSnapshot { image in
-                    images[index] = image
-                    pending -= 1
-                    guard pending == 0 else { return }
-                    done(Self.composite(images, of: surfaces.map(\.view), in: host))
-                }
-            }
-        }
-        let paintGate: WebPaintGate.PaintGate = { ready in
-            var pending = surfaces.count
-            for surface in surfaces {
-                surface.afterNextPaint {
-                    pending -= 1
-                    if pending == 0 { ready() }
-                }
-            }
-        }
-        return (snapshotter, paintGate, host)
-    }
-
-    /// One bitmap of `host` with each view's snapshot at its place; nil when any is missing,
-    /// which the cover treats as "no bitmap" (a plain shield).
-    private static func composite(_ images: [NSImage?], of views: [NSView], in host: NSView) -> NSImage? {
-        let pairs = zip(images, views).compactMap { image, view in image.map { ($0, view) } }
-        guard pairs.count == views.count, host.bounds.width > 0, host.bounds.height > 0 else { return nil }
-        return NSImage(size: host.bounds.size, flipped: host.isFlipped) { _ in
-            for (image, view) in pairs {
-                image.draw(in: host.convert(view.bounds, from: view), from: .zero,
-                           operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-            }
-            return true
-        }
+        return editor.webPaintSeams().map { ($0.snapshotter, $0.paintGate, $0.bitmapSource) }
     }
 
     /// The opaque shield a covered transition installs over the editor: the
@@ -2153,7 +2112,7 @@ extension RootSplitViewController {
     func applyTransitionForTesting(_ step: TransitionStep) {
         switch step {
         case .sidebar(let visible):
-            guard visible != isSidebarVisible else { return }
+            guard visible != isSidebarHeadedVisible else { return }
             revealChrome()
             animateSidebar(show: visible)
         case .window(let mode):

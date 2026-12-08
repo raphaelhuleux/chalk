@@ -51,6 +51,9 @@ export interface EditorConfig {
   aiMarks: 'show' | 'hide';
   /** Shortcut hints under the caret while typing math (snippet-hints.ts). */
   snippetHints: 'on' | 'off';
+  /** Source view mode as plain text ('prose') or as a code editor ('code':
+   *  line numbers, monospace, left-aligned; source-look.ts). */
+  sourceStyle: 'prose' | 'code';
 }
 
 /** Defaults before any config arrives. `wordWrap: 'on'` (not VS Code's 'off')
@@ -68,6 +71,7 @@ export const defaultEditorConfig: EditorConfig = {
   markdownStyle: 'source',
   aiMarks: 'show',
   snippetHints: 'off',
+  sourceStyle: 'prose',
 };
 
 /**
@@ -123,6 +127,7 @@ export function sanitizeEditorConfig(raw: unknown): EditorConfig {
     markdownStyle: oneOf(r.markdownStyle, ['source', 'typeset'], defaultEditorConfig.markdownStyle),
     aiMarks: oneOf(r.aiMarks, ['show', 'hide'], defaultEditorConfig.aiMarks),
     snippetHints: oneOf(r.snippetHints, ['on', 'off'], defaultEditorConfig.snippetHints),
+    sourceStyle: oneOf(r.sourceStyle, ['prose', 'code'], defaultEditorConfig.sourceStyle),
   };
 }
 

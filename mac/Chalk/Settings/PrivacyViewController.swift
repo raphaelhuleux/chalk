@@ -59,7 +59,7 @@ final class PrivacyViewController: NSViewController {
 
     private let alpha: AlphaSession
     private let recovery = RecoveryStore(directory: RecoveryStore.appDirectory)
-    private let scrollView = NSScrollView()
+    private let scrollView = OverlayScrollView()
     private let document = FlippedView()
     private var stack: NSStackView?
 

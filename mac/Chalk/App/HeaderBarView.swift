@@ -164,6 +164,22 @@ final class HeaderBarView: ThemedView {
     /// it replaces did.
     override var mouseDownCanMoveWindow: Bool { true }
 
+    /// The drag is started here, not left to `mouseDownCanMoveWindow`: once a document is open,
+    /// the web view under the band (overlay chrome) keeps AppKit's computed drag region off it
+    /// and a press goes nowhere. A double-click does what the titlebar's would.
+    override func mouseDown(with event: NSEvent) {
+        guard let window else { return }
+        guard event.clickCount == 2 else {
+            window.performDrag(with: event)
+            return
+        }
+        switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+        case "Minimize": window.performMiniaturize(nil)
+        case "None": break
+        default: window.performZoom(nil)
+        }
+    }
+
     #if DEBUG
     /// The cover's frame in the host's coordinates, and the region cut out of
     /// it. Reported rather than inferred: `band` and `bandPaint` are different
@@ -192,7 +208,7 @@ final class HeaderBarView: ThemedView {
             stripLeading.constant = wanted
             return
         }
-        chalkAnimateStyle(over: duration, timing: .easeOut) { [self] in
+        chalkAnimateStyle(over: duration, timing: ChalkMetrics.motionSlideCurve) { [self] in
             stripLeading.constant = wanted
             layoutSubtreeIfNeeded()
         }

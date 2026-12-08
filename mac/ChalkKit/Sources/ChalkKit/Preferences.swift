@@ -142,6 +142,7 @@ public enum Preferences {
     private static let autoHideChromeKey = "chalk.autoHideChrome"
     private static let showAiMarksKey = "chalk.showAiMarks"
     private static let snippetHintsKey = "chalk.snippetHints"
+    private static let sourceAsCodeKey = "chalk.sourceAsCode"
     private static let markOutsideWritesKey = "chalk.markOutsideWrites"
     private static let editorMeasureKey = "chalk.editorMeasure"
     private static let editorLineHeightKey = "chalk.editorLineHeight"
@@ -225,7 +226,15 @@ public enum Preferences {
             "markdownStyle": .string(colorTheme.markdownStyle),
             "aiMarks": .string(showAiMarks ? "show" : "hide"),
             "snippetHints": .string(showSnippetHints ? "on" : "off"),
+            "sourceStyle": .string(sourceAsCode ? "code" : "prose"),
         ])
+    }
+
+    /// Source view mode as a code editor: line numbers, the code font, a left-aligned column
+    /// (editor-core source-look.ts). On by default.
+    public static var sourceAsCode: Bool {
+        get { storedBool(sourceAsCodeKey, default: true) }
+        set { UserDefaults.standard.set(newValue, forKey: sourceAsCodeKey) }
     }
 
     /// Shortcut hints under the caret while typing math (editor-core snippet-hints.ts).

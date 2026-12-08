@@ -52,14 +52,16 @@ final class ViewModeTests: XCTestCase {
             Preferences.editorConfigPayload(),
             .object(["editingMode": .string("typewriter"), "viewMode": .string("mixed"),
                      "markdownStyle": .string("typeset"), "aiMarks": .string("show"),
-                     "snippetHints": .string("on")])
+                     "snippetHints": .string("on"),
+                     "sourceStyle": .string(Preferences.sourceAsCode ? "code" : "prose")])
         )
         Preferences.colorTheme = .ink
         XCTAssertEqual(
             Preferences.editorConfigPayload(),
             .object(["editingMode": .string("typewriter"), "viewMode": .string("mixed"),
                      "markdownStyle": .string("source"), "aiMarks": .string("show"),
-                     "snippetHints": .string("on")])
+                     "snippetHints": .string("on"),
+                     "sourceStyle": .string(Preferences.sourceAsCode ? "code" : "prose")])
         )
     }
 
@@ -77,7 +79,8 @@ final class ViewModeTests: XCTestCase {
             .object(["editingMode": .string("zen"), "viewMode": .string(Preferences.viewMode.rawValue),
                      "markdownStyle": .string(Preferences.colorTheme.markdownStyle),
                      "aiMarks": .string("show"),
-                     "snippetHints": .string(Preferences.showSnippetHints ? "on" : "off")])
+                     "snippetHints": .string(Preferences.showSnippetHints ? "on" : "off"),
+                     "sourceStyle": .string(Preferences.sourceAsCode ? "code" : "prose")])
         )
     }
 
@@ -112,7 +115,8 @@ final class ViewModeTests: XCTestCase {
                 .object(["editingMode": .string("zen"), "viewMode": .string(Preferences.viewMode.rawValue),
                          "markdownStyle": .string(Preferences.colorTheme.markdownStyle),
                      "aiMarks": .string("show"),
-                     "snippetHints": .string(Preferences.showSnippetHints ? "on" : "off")]),
+                     "snippetHints": .string(Preferences.showSnippetHints ? "on" : "off"),
+                     "sourceStyle": .string(Preferences.sourceAsCode ? "code" : "prose")]),
                 "tab \(index) did not get this window's own editing mode"
             )
         }

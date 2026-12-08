@@ -33,40 +33,32 @@ final class HeaderTabStripTests: XCTestCase {
         TabItem(id: UUID(), name: name, isDirty: false, isActive: active, isPreview: false)
     }
 
-    /// Let the ChalkMetrics.motionFast (0.15s) fade and its completion land.
-    private func waitForFadeCompletion() {
-        let exp = expectation(description: "close-fade completion")
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { exp.fulfill() }
-        wait(for: [exp], timeout: 3)
-    }
-
-    func testUpdateDuringCloseFadeIsNotRevertedByTheFadeCompletion() {
-        let a = item("a", active: true), b = item("b"), c = item("c")
-        strip.update([a, b, c])
-        // Close c: exactly one chip gone, same shape → the animated path.
-        strip.update([a, b])
-        // A NEWER model lands inside the fade window (a new tab d opened).
-        let d = item("d")
-        strip.update([a, b, d])
-        waitForFadeCompletion()
-        // The stale completion must not resurrect [a, b].
-        XCTAssertEqual(strip.renderedTabIDsForTesting, [a.id, b.id, d.id])
-    }
-
-    func testCloseFadeStillLandsOnTheClosedModel() {
+    /// A close rebuilds the row in the same turn (docs/motion.md "Tab switch"): no fade stands
+    /// between the model and the names on screen.
+    func testCloseRebuildsTheRowAtOnce() {
         let a = item("a", active: true), b = item("b")
         strip.update([a, b])
-        strip.update([a]) // animated close, no interleaved update
-        waitForFadeCompletion()
+        strip.update([a])
         XCTAssertEqual(strip.renderedTabIDsForTesting, [a.id])
     }
 
-    func testTwoClosesInsideOneFadeWindowConvergeToTheLatest() {
+    func testAnUpdateRightAfterACloseIsTheOneRendered() {
         let a = item("a", active: true), b = item("b"), c = item("c")
         strip.update([a, b, c])
-        strip.update([a, b]) // animated close of c
-        strip.update([a])    // second close before the first fade completes
-        waitForFadeCompletion()
+        strip.update([a, b])
+        let d = item("d")
+        strip.update([a, b, d])
+        XCTAssertEqual(strip.renderedTabIDsForTesting, [a.id, b.id, d.id])
+        // Nothing deferred may bring an older model back.
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.3))
+        XCTAssertEqual(strip.renderedTabIDsForTesting, [a.id, b.id, d.id])
+    }
+
+    func testTwoClosesInARowConvergeToTheLatest() {
+        let a = item("a", active: true), b = item("b"), c = item("c")
+        strip.update([a, b, c])
+        strip.update([a, b])
+        strip.update([a])
         XCTAssertEqual(strip.renderedTabIDsForTesting, [a.id])
     }
 }

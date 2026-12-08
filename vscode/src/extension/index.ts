@@ -45,10 +45,10 @@ export function activate(context: vscode.ExtensionContext): void {
       diagChannel.appendLine(JSON.stringify(diag, null, 2));
       diagChannel.show(true);
     }),
-    // No-op target of the undo/redo keybindings in package.json. VS Code's
-    // preload forwards every webview keydown to the workbench, whose `undo`
-    // would undo the TextDocument on top of CodeMirror's own undo
-    // (test/unit/keybindings.test.ts).
+    // No-op target of the keybindings that claim editor chords back from the
+    // workbench. VS Code's preload forwards every webview keydown to the
+    // workbench, so Cmd+Z would also undo the TextDocument and Cmd+B also
+    // toggle the sidebar (test/unit/keybindings.test.ts).
     vscode.commands.registerCommand('chalk.editorHandledKey', () => {}),
     latexBuilder,
     installLatexCommands(latexBuilder, (uri, line) => texProvider.revealLine(uri, line)),

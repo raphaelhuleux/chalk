@@ -1,6 +1,7 @@
 import { EditorState, Extension, Facet, StateEffect, StateField } from '@codemirror/state';
 import { EditorView, keymap, type Command } from '@codemirror/view';
 import { nextViewMode, previewCompartment, type ViewMode } from './theme';
+import { sourceLook, sourceLookCompartment, sourceStyleOf, type SourceStyle } from './source-look';
 
 // Per-editor view mode (preview / mixed / source). The host sends only the
 // DEFAULT in `editor-config.viewMode`; mount.ts resets this editor only when
@@ -49,7 +50,11 @@ export function applyViewMode(view: EditorView, mode: ViewMode): boolean {
   if (!sets) return false;
   if (viewModeOf(view.state) === mode) return true;
   view.dispatch({
-    effects: [setViewMode.of(mode), previewCompartment.reconfigure(sets[mode])],
+    effects: [
+      setViewMode.of(mode),
+      previewCompartment.reconfigure(sets[mode]),
+      sourceLookCompartment.reconfigure(sourceLook(sourceStyleOf(view.state), mode)),
+    ],
   });
   return true;
 }
@@ -58,13 +63,18 @@ export function applyViewMode(view: EditorView, mode: ViewMode): boolean {
 export const cycleViewMode: Command = (view) =>
   applyViewMode(view, nextViewMode(viewModeOf(view.state)));
 
-/** View-mode state seeded with the host default, plus the Cmd+: key. Use in
- *  place of `previewCompartment.of(...)`. */
-export function viewModeExtension(sets: PreviewSets, initial: ViewMode): Extension {
+/** View-mode state seeded with the host default, plus the Cmd+: key and the
+ *  source look. Use in place of `previewCompartment.of(...)`. */
+export function viewModeExtension(
+  sets: PreviewSets,
+  initial: ViewMode,
+  sourceStyle: SourceStyle = 'prose',
+): Extension {
   return [
     viewModeField.init(() => initial),
     previewSetsFacet.of(sets),
     previewCompartment.of(sets[initial]),
+    sourceLookCompartment.of(sourceLook(sourceStyle, initial)),
     keymap.of([{ key: 'Mod-:', run: cycleViewMode }]),
   ];
 }

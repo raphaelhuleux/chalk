@@ -49,7 +49,7 @@ final class SettingsContainerViewController: NSViewController {
         + ShortcutCategory.all(for: SnippetLibrary.shared.builtins).map(RailItem.category)
 
     private let railView = NSTableView()
-    private let railScroll = NSScrollView()
+    private let railScroll = OverlayScrollView()
     private let divider = FlippedView()
     private let contentContainer = FlippedView()
     private var currentChild: NSViewController?

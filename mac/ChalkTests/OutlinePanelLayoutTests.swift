@@ -117,31 +117,6 @@ final class OutlinePanelLayoutTests: XCTestCase {
         XCTAssertEqual(container.activeContentTrailingPinForTesting, "edge", "hidden again")
     }
 
-    /// A frozen content width (mid sidebar slide) must never have its
-    /// trailing pin swapped underneath it: that would jump the frozen content
-    /// sideways by the panel's width, fighting the slide's translation. The
-    /// mode only catches up with a resize that happened during the freeze
-    /// once `unfreezeContentWidth` runs the real reflow.
-    func testFrozenContentWidthIgnoresAResizeUntilUnfrozen() {
-        let (window, container) = hosted(width: 1200)
-        container.setOutlinePanelVisible(true, animated: false)
-        container.view.layoutSubtreeIfNeeded()
-        XCTAssertEqual(container.activeContentTrailingPinForTesting, "panel")
-
-        container.freezeContentWidth()
-        window.setContentSize(CGSize(width: 600, height: 800))
-        window.layoutIfNeeded()
-        container.view.layoutSubtreeIfNeeded()
-        XCTAssertEqual(container.activeContentTrailingPinForTesting, "panel",
-                       "frozen content must not be re-pinned mid-slide")
-        XCTAssertFalse(container.outlinePanelIsOverlay, "mode must not flip while frozen")
-
-        container.unfreezeContentWidth()
-        XCTAssertEqual(container.activeContentTrailingPinForTesting, "edge",
-                       "unfreezing catches up with the resize that happened underneath it")
-        XCTAssertTrue(container.outlinePanelIsOverlay)
-    }
-
     /// A double toggle inside one `motionSidebar` window (open, close, open
     /// again, all animated) must not leave the panel invisible while
     /// `isOutlinePanelVisible` says it's open: the first close's completion

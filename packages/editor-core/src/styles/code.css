@@ -50,3 +50,34 @@
 .cm-line.cm-callout.cm-codeblock {
   border-left-color: var(--chalk-codeblock-accent, #8250df);
 }
+
+/* Source mode as a code editor (source-look.ts): every line in the code face,
+ * and a real line-number column. `.cm-editor.cm-source-code` outranks the
+ * theme.ts chrome rules (dim 35px numbers flush with the text), which suit
+ * VS Code's own gutter, not this one. */
+.cm-editor.cm-source-code .cm-content {
+  font-family: var(--chalk-code-font, 'IBM Plex Mono', 'SF Mono', 'Menlo', monospace);
+  font-variant-ligatures: none;
+  text-align: start;
+}
+
+.cm-editor.cm-source-code .cm-gutters {
+  font-family: var(--chalk-code-font, 'IBM Plex Mono', 'SF Mono', 'Menlo', monospace);
+  font-variant-numeric: tabular-nums;
+  color: var(--vscode-editorLineNumber-foreground);
+}
+
+.cm-editor.cm-source-code .cm-lineNumbers {
+  opacity: 1;
+}
+
+.cm-editor.cm-source-code .cm-lineNumbers .cm-gutterElement {
+  width: auto;
+  min-width: 3ch;
+  padding: 0 1.25em 0 0.75em;
+  text-align: right;
+}
+
+.cm-editor.cm-source-code .cm-activeLineGutter {
+  color: var(--vscode-editorLineNumber-activeForeground);
+}

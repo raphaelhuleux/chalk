@@ -428,7 +428,7 @@
   --chalk-callout-outdent: calc(0.75 * var(--vscode-editor-font-size, 17px));
 }
 
-/* The hung marks and bars need that gutter on a narrow window too: there the
+/* The hung bars need that gutter on a narrow window too: there the
    column gives up 1.6em a side instead of letting the shell's side buffer
    clip them. Wide windows keep the full measure. */
 :root[data-palette="latex"] .editor-host .cm-content {
@@ -441,14 +441,8 @@
 }
 
 /* A Markdown heading's `#` run: quiet syntax in the system face (Palatino's
-   `#` is spindly), hung in the gutter so the heading text starts on the body
-   column at every level. Still text, still visible: a zero-width box whose
-   content overflows to the left (flex-end). */
+   `#` is spindly). It stays inline: never hang it in the margin. */
 :root[data-palette="latex"] .editor-host .cm-md-header-mark {
-  display: inline-flex;
-  justify-content: flex-end;
-  width: 0;
-  white-space: pre;
   font-family: var(--vscode-font-family);
   font-weight: 400;
   font-size: 0.95em;
@@ -575,6 +569,299 @@
   color-scheme: light;
 }
 
+/* ---- Things: after the Things to-do app. Neutral greys and white text in
+   SF Pro Medium, blue only as the accent, bold white headings, like a Things
+   list. Dark is sampled from a Things 3 screenshot; light is matched by eye. ---- */
+:root[data-palette="things"] {
+  --vscode-editor-font-family: var(--chalk-font-pref, -apple-system, "SF Pro Text", system-ui, "Helvetica Neue", sans-serif);
+}
+
+/* A proportional face: kern it and keep the standard ligatures, as LaTeX does.
+   Medium weight, as Things sets its rows; source as code keeps the code face's. */
+:root[data-palette="things"] .editor-host .cm-content {
+  font-variant-ligatures: common-ligatures;
+  font-kerning: normal;
+}
+
+:root[data-palette="things"] .editor-host .cm-editor:not(.cm-source-code) .cm-content {
+  font-weight: 500;
+}
+
+:root[data-palette="things"] .editor-host :is(.cm-codeblock, .cm-live-code, .cm-tex-tt, .cm-math-editing) {
+  font-variant-ligatures: none;
+}
+
+/* Over a medium body, bold and every heading level need the full step up. */
+:root[data-palette="things"] .editor-host :is(.cm-live-bold, .cm-tex-strong, .cm-h1, .cm-h2, .cm-h3, .cm-h4, .cm-h5, .cm-h6) {
+  font-weight: 700;
+}
+
+/* A list title in Things is about 1.5x its rows; section headings stay row-sized. */
+:root[data-palette="things"] .editor-host .cm-h1 {
+  font-size: 1.5em;
+}
+
+/* The `#` run stays inline, in the faint tier, so the heading reads white. */
+:root[data-palette="things"] .editor-host .cm-md-header-mark {
+  font-weight: 400;
+  color: var(--ink-text-faint);
+}
+
+:root[data-palette="things"]:not([data-theme="light"]) {
+  --ink-bg-editor: #262626;
+  --ink-text-primary: #ffffff;
+  --ink-text-body: #ffffff;
+  --ink-text-secondary: #a8a8a8;
+  --ink-text-muted: #939393;
+  --ink-text-faint: #7d7d7d;
+  --ink-text-ghost: #616161;
+  --ink-accent: #67a8fa;
+
+  --vscode-editor-background: var(--ink-bg-editor);
+  --vscode-editor-foreground: var(--ink-text-body);
+  --vscode-editorCursor-foreground: var(--ink-accent);
+  --vscode-editor-selectionBackground: #3a5680;
+  --vscode-editor-inactiveSelectionBackground: #3c3e42;
+  --vscode-editor-lineHighlightBackground: #2c2c2c;
+
+  --vscode-editorGutter-background: var(--ink-bg-editor);
+  --vscode-editorLineNumber-foreground: var(--ink-text-ghost);
+  --vscode-editorLineNumber-activeForeground: var(--ink-text-muted);
+
+  --vscode-descriptionForeground: var(--ink-text-secondary);
+  --vscode-errorForeground: #f93359;
+  --vscode-textLink-foreground: var(--ink-accent);
+  --vscode-widget-border: #434343;
+  --vscode-editorWidget-border: #434343;
+  --vscode-list-activeSelectionBackground: #3c3e42;
+  --vscode-list-activeSelectionForeground: var(--ink-text-primary);
+  --vscode-editorHint-foreground: var(--ink-text-muted);
+
+  --vscode-editorSuggestWidget-background: #272727;
+  --vscode-editorWidget-background: #272727;
+  --vscode-editorSuggestWidget-foreground: var(--ink-text-body);
+  --vscode-editorSuggestWidget-border: #434343;
+  --vscode-editorSuggestWidget-selectedBackground: #3c3e42;
+  --vscode-editorSuggestWidget-selectedForeground: var(--ink-text-primary);
+  --vscode-editorSuggestWidget-highlightForeground: var(--ink-accent);
+  --vscode-editorSuggestWidget-focusHighlightForeground: var(--ink-accent);
+
+  --chalk-syntax-keyword: #67a8fa;
+  --chalk-syntax-tag: #4fafa7;
+  --chalk-syntax-comment: #7d7d7d;
+  --chalk-syntax-number: #4cbd66;
+  --chalk-syntax-atom: #2babf4;
+  --chalk-syntax-bracket: var(--ink-text-body);
+  --chalk-syntax-special-variable: #fdd53b;
+  --chalk-syntax-invalid: #f93359;
+
+  --chalk-heading-1: var(--ink-text-primary);
+  --chalk-heading-2: var(--ink-text-primary);
+  --chalk-heading-3: var(--ink-text-primary);
+  --chalk-heading-4: var(--ink-text-primary);
+  --chalk-heading-5: var(--ink-text-primary);
+  --chalk-heading-6: var(--ink-text-primary);
+  --chalk-list-mark: var(--ink-text-ghost);
+  --chalk-italic: var(--ink-text-primary);
+
+  color-scheme: dark;
+}
+
+:root[data-palette="things"][data-theme="light"] {
+  --ink-bg-editor: #ffffff;
+  --ink-text-primary: #1a1a1a;
+  --ink-text-body: #1a1a1a;
+  --ink-text-secondary: #6b6b6b;
+  --ink-text-muted: #8a8a8a;
+  --ink-text-faint: #a5a5a5;
+  --ink-text-ghost: #c8c8c8;
+  --ink-accent: #3d8af7;
+
+  --vscode-editor-background: var(--ink-bg-editor);
+  --vscode-editor-foreground: var(--ink-text-body);
+  --vscode-editorCursor-foreground: var(--ink-accent);
+  --vscode-editor-selectionBackground: #cfe1fd;
+  --vscode-editor-inactiveSelectionBackground: #ebebed;
+  --vscode-editor-lineHighlightBackground: #f7f7f7;
+
+  --vscode-editorGutter-background: var(--ink-bg-editor);
+  --vscode-editorLineNumber-foreground: var(--ink-text-ghost);
+  --vscode-editorLineNumber-activeForeground: var(--ink-text-muted);
+
+  --vscode-descriptionForeground: var(--ink-text-muted);
+  --vscode-errorForeground: #e5233f;
+  --vscode-textLink-foreground: var(--ink-accent);
+  --vscode-widget-border: #e1e1e1;
+  --vscode-editorWidget-border: #e1e1e1;
+  --vscode-list-activeSelectionBackground: #e9e9eb;
+  --vscode-list-activeSelectionForeground: var(--ink-text-primary);
+  --vscode-editorHint-foreground: var(--ink-text-muted);
+
+  --vscode-editorSuggestWidget-background: #f6f6f6;
+  --vscode-editorWidget-background: #f6f6f6;
+  --vscode-editorSuggestWidget-foreground: var(--ink-text-body);
+  --vscode-editorSuggestWidget-border: #e1e1e1;
+  --vscode-editorSuggestWidget-selectedBackground: #e9e9eb;
+  --vscode-editorSuggestWidget-selectedForeground: var(--ink-text-primary);
+  --vscode-editorSuggestWidget-highlightForeground: var(--ink-accent);
+  --vscode-editorSuggestWidget-focusHighlightForeground: var(--ink-accent);
+
+  --chalk-syntax-keyword: #2f7cf6;
+  --chalk-syntax-tag: #2f8f87;
+  --chalk-syntax-comment: #9a9a9a;
+  --chalk-syntax-number: #2e9a4a;
+  --chalk-syntax-atom: #1a8fd4;
+  --chalk-syntax-bracket: var(--ink-text-body);
+  --chalk-syntax-special-variable: #c79a00;
+  --chalk-syntax-invalid: #e5233f;
+
+  --chalk-heading-1: var(--ink-text-primary);
+  --chalk-heading-2: var(--ink-text-primary);
+  --chalk-heading-3: var(--ink-text-primary);
+  --chalk-heading-4: var(--ink-text-primary);
+  --chalk-heading-5: var(--ink-text-primary);
+  --chalk-heading-6: var(--ink-text-primary);
+  --chalk-list-mark: var(--ink-text-ghost);
+  --chalk-italic: var(--ink-text-primary);
+
+  color-scheme: light;
+}
+
+/* ---- Code: a terminal. Everything in SF Mono, phosphor-green accent and
+   headings, ANSI-style syntax colours, and a translucent block caret. ---- */
+:root[data-palette="code"] {
+  --vscode-editor-font-family: var(--chalk-font-pref, "SF Mono", ui-monospace, Menlo, Monaco, monospace);
+  --chalk-code-font: "SF Mono", ui-monospace, Menlo, Monaco, monospace;
+}
+
+/* The block caret: a character-wide bar in the translucent cursor colour, so
+   the letter under it still reads. Square and unscaled, as in a terminal. */
+:root[data-palette="code"] .editor-host .cm-cursor {
+  border-left-width: 0.6em;
+  border-radius: 0;
+  transform: none;
+}
+
+:root[data-palette="code"]:not([data-theme="light"]) {
+  --ink-bg-editor: #0e1011;
+  --ink-text-primary: #f0f3f0;
+  --ink-text-body: #d3d8d3;
+  --ink-text-secondary: #9ba39c;
+  --ink-text-muted: #7d857e;
+  --ink-text-faint: #555c56;
+  --ink-text-ghost: #3c423d;
+  --ink-accent: #4fd675;
+
+  --vscode-editor-background: var(--ink-bg-editor);
+  --vscode-editor-foreground: var(--ink-text-body);
+  --vscode-editorCursor-foreground: rgba(79, 214, 117, 0.6);
+  --vscode-editor-selectionBackground: #1f3d2a;
+  --vscode-editor-inactiveSelectionBackground: #1e2321;
+  --vscode-editor-lineHighlightBackground: #141718;
+
+  --vscode-editorGutter-background: var(--ink-bg-editor);
+  --vscode-editorLineNumber-foreground: var(--ink-text-ghost);
+  --vscode-editorLineNumber-activeForeground: var(--ink-text-muted);
+
+  --vscode-descriptionForeground: var(--ink-text-secondary);
+  --vscode-errorForeground: #ff5f56;
+  --vscode-textLink-foreground: #5ccfe6;
+  --vscode-widget-border: #262b28;
+  --vscode-editorWidget-border: #262b28;
+  --vscode-list-activeSelectionBackground: #1d2a22;
+  --vscode-list-activeSelectionForeground: var(--ink-text-primary);
+  --vscode-editorHint-foreground: var(--ink-text-muted);
+
+  --vscode-editorSuggestWidget-background: #090a0b;
+  --vscode-editorWidget-background: #090a0b;
+  --vscode-editorSuggestWidget-foreground: var(--ink-text-body);
+  --vscode-editorSuggestWidget-border: #262b28;
+  --vscode-editorSuggestWidget-selectedBackground: #1d2a22;
+  --vscode-editorSuggestWidget-selectedForeground: var(--ink-text-primary);
+  --vscode-editorSuggestWidget-highlightForeground: var(--ink-accent);
+  --vscode-editorSuggestWidget-focusHighlightForeground: var(--ink-accent);
+
+  --chalk-syntax-keyword: #6cb6ff;
+  --chalk-syntax-tag: #d982e0;
+  --chalk-syntax-comment: #5f6861;
+  --chalk-syntax-number: #e7c95c;
+  --chalk-syntax-atom: #5ccfe6;
+  --chalk-syntax-bracket: var(--ink-text-secondary);
+  --chalk-syntax-special-variable: #e7c95c;
+  --chalk-syntax-invalid: #ff5f56;
+
+  --chalk-heading-1: var(--ink-accent);
+  --chalk-heading-2: var(--ink-accent);
+  --chalk-heading-3: var(--ink-accent);
+  --chalk-heading-4: var(--ink-accent);
+  --chalk-heading-5: var(--ink-accent);
+  --chalk-heading-6: var(--ink-accent);
+  --chalk-list-mark: var(--ink-accent);
+  --chalk-italic: var(--ink-text-primary);
+
+  color-scheme: dark;
+}
+
+:root[data-palette="code"][data-theme="light"] {
+  --ink-bg-editor: #fbfbf8;
+  --ink-text-primary: #101210;
+  --ink-text-body: #232623;
+  --ink-text-secondary: #5d635e;
+  --ink-text-muted: #7a807b;
+  --ink-text-faint: #a3a8a3;
+  --ink-text-ghost: #c6cac5;
+  --ink-accent: #1d8a3a;
+
+  --vscode-editor-background: var(--ink-bg-editor);
+  --vscode-editor-foreground: var(--ink-text-body);
+  --vscode-editorCursor-foreground: rgba(29, 138, 58, 0.45);
+  --vscode-editor-selectionBackground: #cdeccf;
+  --vscode-editor-inactiveSelectionBackground: #e6e8e3;
+  --vscode-editor-lineHighlightBackground: #f2f3ee;
+
+  --vscode-editorGutter-background: var(--ink-bg-editor);
+  --vscode-editorLineNumber-foreground: var(--ink-text-ghost);
+  --vscode-editorLineNumber-activeForeground: var(--ink-text-muted);
+
+  --vscode-descriptionForeground: var(--ink-text-muted);
+  --vscode-errorForeground: #c4271f;
+  --vscode-textLink-foreground: #0f7c8c;
+  --vscode-widget-border: #dcdfd9;
+  --vscode-editorWidget-border: #dcdfd9;
+  --vscode-list-activeSelectionBackground: #e1f1e2;
+  --vscode-list-activeSelectionForeground: var(--ink-text-primary);
+  --vscode-editorHint-foreground: var(--ink-text-muted);
+
+  --vscode-editorSuggestWidget-background: #f0f0ec;
+  --vscode-editorWidget-background: #f0f0ec;
+  --vscode-editorSuggestWidget-foreground: var(--ink-text-body);
+  --vscode-editorSuggestWidget-border: #dcdfd9;
+  --vscode-editorSuggestWidget-selectedBackground: #e1f1e2;
+  --vscode-editorSuggestWidget-selectedForeground: var(--ink-text-primary);
+  --vscode-editorSuggestWidget-highlightForeground: var(--ink-accent);
+  --vscode-editorSuggestWidget-focusHighlightForeground: var(--ink-accent);
+
+  --chalk-syntax-keyword: #1f5fbf;
+  --chalk-syntax-tag: #9c2fa3;
+  --chalk-syntax-comment: #8d938e;
+  --chalk-syntax-number: #8a6a00;
+  --chalk-syntax-atom: #0f7c8c;
+  --chalk-syntax-bracket: var(--ink-text-secondary);
+  --chalk-syntax-special-variable: #8a6a00;
+  --chalk-syntax-invalid: #c4271f;
+
+  --chalk-heading-1: var(--ink-accent);
+  --chalk-heading-2: var(--ink-accent);
+  --chalk-heading-3: var(--ink-accent);
+  --chalk-heading-4: var(--ink-accent);
+  --chalk-heading-5: var(--ink-accent);
+  --chalk-heading-6: var(--ink-accent);
+  --chalk-list-mark: var(--ink-accent);
+  --chalk-italic: var(--ink-text-primary);
+
+  color-scheme: light;
+}
+
 * {
   box-sizing: border-box;
 }
@@ -634,37 +921,43 @@ body {
   line-height: var(--chalk-line-height);
 }
 
-/* Thumb only. With a mouse attached macOS gives WKWebView legacy scrollbars,
-   whose track and hairline border run the height of the editor; styling the
-   pseudo-elements replaces them with a bare rounded thumb on a clear track. */
+/* No scrollbar of WebKit's: it takes its width out of the scroller, which
+   shifts the centred column, and it stands at the edge at rest. The thumb is
+   drawn over the text by overlay-scrollbar.ts. */
 .editor-host .cm-scroller::-webkit-scrollbar {
-  width: 11px;
-  background: transparent;
+  display: none;
 }
 
-.editor-host .cm-scroller::-webkit-scrollbar-track,
-.editor-host .cm-scroller::-webkit-scrollbar-corner {
-  background: transparent;
-  border: none;
-}
-
-/* The scroller runs full-bleed under the tab band and the shell's ChromeFadeView
-   (same height as --chalk-chrome-top), which would feather the thumb out with
-   the text. Starting the track below it keeps the thumb fully visible. */
-.editor-host .cm-scroller::-webkit-scrollbar-track {
-  margin-top: var(--chalk-chrome-top, 0px);
-}
-
-.editor-host .cm-scroller::-webkit-scrollbar-thumb {
+.chalk-scroll-thumb {
+  position: fixed;
+  top: 0;
+  right: 3px;
+  width: 6px;
+  border-radius: 3px;
   background-color: var(--ink-text-ghost);
-  background-clip: content-box;
-  border: 3px solid transparent;
-  border-radius: 6px;
-  min-height: 32px;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 50;
+  transition: opacity 240ms ease, width 120ms ease, background-color 120ms ease;
 }
 
-.editor-host .cm-scroller::-webkit-scrollbar-thumb:hover {
+.chalk-scroll-thumb.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+  transition: opacity 80ms ease, width 120ms ease, background-color 120ms ease;
+}
+
+.chalk-scroll-thumb:hover,
+.chalk-scroll-thumb.is-dragging {
+  width: 8px;
   background-color: var(--ink-text-faint);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chalk-scroll-thumb,
+  .chalk-scroll-thumb.is-visible {
+    transition: none;
+  }
 }
 
 /* The I-beam belongs to text: `.cm-content` fills the scroller, so without
@@ -771,4 +1064,39 @@ body {
 .editor-host .cm-math-display .katex,
 .editor-host .cm-tex-math-display .katex {
   font-size: 1.21em;
+}
+
+/* Source mode as a code editor (editor-core source-look.ts). The gutter and
+   the text column centre as one unit, so the column keeps the Text Width the
+   other modes use: the gutter's auto left margin and the column's auto right
+   margin share the free space. The theme's proportional dressing (the `#`
+   marks' system face, LaTeX's code-block outdent) is undone, since every line
+   is monospace. */
+.editor-host .cm-editor.cm-source-code .cm-gutters {
+  margin-left: auto;
+}
+
+/* Numbers sit on the text's first row only at the text's line height. */
+.editor-host .cm-editor.cm-source-code .cm-gutterElement {
+  line-height: var(--chalk-line-height);
+}
+
+/* The gutter takes the left side buffer; this keeps the right one when the
+   window is narrower than the column. */
+.editor-host .cm-editor.cm-source-code .cm-scroller {
+  padding-right: var(--chalk-side-pad, 20px);
+}
+
+.editor-host .cm-editor.cm-source-code .cm-content {
+  margin: 0 auto 0 0;
+}
+
+.editor-host .cm-editor.cm-source-code .cm-md-header-mark {
+  font: inherit;
+  color: inherit;
+}
+
+.editor-host .cm-editor.cm-source-code .cm-line.cm-codeblock {
+  margin-left: 0;
+  padding-left: 0;
 }

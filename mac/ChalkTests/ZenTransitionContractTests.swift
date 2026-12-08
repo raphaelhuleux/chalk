@@ -56,7 +56,7 @@ final class ZenTransitionContractTests: XCTestCase {
     private func pumpUntilZenSettled(_ root: RootSplitViewController) {
         pump(upTo: 3.0) {
             !root.isSidebarTransitionInFlightForTesting
-                && !root.editorForTesting.isContentWidthFrozenForTesting
+                && !root.editorForTesting.isContentFlipInFlightForTesting
         }
         RunLoop.main.run(until: Date(timeIntervalSinceNow: ChalkMetrics.motionStandard + 0.15))
     }

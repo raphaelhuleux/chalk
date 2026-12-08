@@ -94,7 +94,7 @@ final class PaletteFrame {
 
     let searchField = NSTextField()
     let tableView = NSTableView()
-    let scrollView = NSScrollView()
+    let scrollView = OverlayScrollView()
     let countLabel = NSTextField(labelWithString: "")
     /// Centered over the results, for a palette with nothing to list.
     let emptyLabel = NSTextField(labelWithString: "")

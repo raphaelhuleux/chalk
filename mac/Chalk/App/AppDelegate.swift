@@ -344,8 +344,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// `CHALK_AUDIT_STATE` (the audit harness, `AuditMode`), `CHALK_DEBUG_LIBRARY=<folder>`,
     /// `CHALK_DEBUG_PALETTE=quick-open|outline|outline-panel|settings|settings-shortcuts` and
     /// `CHALK_DEBUG_SCRIPT=<seconds>:<action>,...` (actions: new-tab, close-tab, next-tab,
-    /// toggle-sidebar, toggle-outline-panel, quick-open, zen, normal, dark, light, fullscreen,
-    /// open:<path>, scroll:<px>, theme:<ink|atom|catppuccin|latex>, settings, snap:<png path>, js:<script>),
+    /// toggle-sidebar, toggle-outline-panel, toggle-pdf-panel, toggle-folder, goto:<line>, resize:<w>x<h>, quick-open, zen, normal, dark, light, fullscreen,
+    /// open:<path>, scroll:<px>, theme:<ink|atom|catppuccin|latex|things|code>, settings, snap:<png path>, js:<script>),
     /// which drives the shell on a clock so a window recording (`scripts/screenshots/winrec.swift`)
     /// can catch a flicker no screenshot shows.
     private func applyDebugLaunchEnvironment() {
@@ -378,6 +378,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         }
                         return
                     }
+                    if parts[1].hasPrefix("goto:"), let line = Int(parts[1].dropFirst(5)) {
+                        root.editor.revealLine(line)
+                        return
+                    }
+                    if parts[1].hasPrefix("resize:"), let window = root.view.window {
+                        let size = parts[1].dropFirst(7).split(separator: "x").compactMap { Double($0) }
+                        guard size.count == 2 else { return }
+                        var frame = window.frame
+                        frame.origin.y += frame.height - size[1]
+                        frame.size = NSSize(width: size[0], height: size[1])
+                        window.setFrame(frame, display: true, animate: true)
+                        return
+                    }
                     if parts[1].hasPrefix("js:") {
                         root.editor.activeWebSurfaceForDebug?.evaluateForDebug(String(parts[1].dropFirst(3)))
                         return
@@ -405,6 +418,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     case "next-tab": root.cmdNextTab(nil)
                     case "toggle-sidebar": root.cmdToggleSidebar(nil)
                     case "toggle-outline-panel": root.cmdToggleOutlinePanel(nil)
+                    case "toggle-pdf-panel": root.cmdTogglePDFPanel(nil)
+                    case "toggle-folder": root.sidebar.toggleFirstFolderForDebug()
                     case "quick-open": root.cmdQuickOpen(nil)
                     case "zen": root.cmdEditingModeZen(nil)
                     case "normal": root.cmdEditingModeNormal(nil)

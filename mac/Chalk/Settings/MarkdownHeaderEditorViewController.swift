@@ -36,7 +36,7 @@ final class MarkdownHeaderEditorViewController: NSViewController {
         textView.textContainerInset = NSSize(width: 6, height: 6)
         textView.isVerticallyResizable = true
         textView.autoresizingMask = [.width]
-        let scroll = NSScrollView()
+        let scroll = OverlayScrollView()
         scroll.documentView = textView
         scroll.hasVerticalScroller = true
         scroll.borderType = .bezelBorder

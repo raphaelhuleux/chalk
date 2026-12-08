@@ -198,7 +198,7 @@ final class GeneralSettingsViewController: NSViewController {
     /// Called after any setting changes so the coordinator can apply it live.
     var onChange: (() -> Void)?
 
-    private let scrollView = NSScrollView()
+    private let scrollView = OverlayScrollView()
     private let document = FlippedView()
     /// The rows per section, in display order, so the tests read the real screen.
     private var sectionRows: [[SettingsRowView]] = []
@@ -486,7 +486,11 @@ final class GeneralSettingsViewController: NSViewController {
         let hints = SettingsRowView(
             title: "Shortcut Hints", detail: "Suggest snippets while typing math",
             control: makeSwitch(isOn: Preferences.showSnippetHints, action: #selector(snippetHintsToggled)))
-        return [font, textFace, codeFace, measure, lineHeight, alignment, headings, newDocuments, viewMode, hints]
+        let sourceAsCode = SettingsRowView(
+            title: "Source as Code", detail: "Line numbers and the code font in Source mode",
+            control: makeSwitch(isOn: Preferences.sourceAsCode, action: #selector(sourceAsCodeToggled)))
+        return [font, textFace, codeFace, measure, lineHeight, alignment, headings, newDocuments, viewMode,
+                sourceAsCode, hints]
     }
 
     /// "Theme Default" (no represented family), then the installed families. A stored family
@@ -518,6 +522,11 @@ final class GeneralSettingsViewController: NSViewController {
 
     @objc private func codeFontChanged(_ button: NSPopUpButton) {
         Preferences.editorCodeFont = button.selectedItem?.representedObject as? String
+        onChange?()
+    }
+
+    @objc private func sourceAsCodeToggled(_ toggle: NSSwitch) {
+        Preferences.sourceAsCode = toggle.state == .on
         onChange?()
     }
 
@@ -671,7 +680,7 @@ final class AcknowledgementsViewController: NSViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         title = "Acknowledgements"
-        let scroll = NSScrollView()
+        let scroll = OverlayScrollView()
         let textView = NSTextView()
         textView.isEditable = false
         textView.isSelectable = true

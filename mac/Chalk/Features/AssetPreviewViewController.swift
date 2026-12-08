@@ -8,7 +8,7 @@ import ChalkKit
 final class AssetPreviewViewController: NSViewController {
     let url: URL
 
-    private let scrollView = NSScrollView()
+    private let scrollView = OverlayScrollView()
     private let imageView = NSImageView()
 
     init(url: URL) {
@@ -120,6 +120,7 @@ final class AssetPreviewViewController: NSViewController {
     /// A small image sits centred in the sheet; a large one scrolls at its own size.
     override func viewDidLayout() {
         super.viewDidLayout()
+        view.chalkUseOverlayScrollers()
         guard let image = imageView.image, scrollView.superview != nil else { return }
         let clip = scrollView.contentView.bounds.size
         imageView.frame = NSRect(origin: .zero,

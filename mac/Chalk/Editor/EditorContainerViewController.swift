@@ -61,10 +61,32 @@ final class EditorContainerViewController: NSViewController {
         compiler.cancelAll()
     }
 
-    /// Edge pin swapped out while the content width is frozen for a sidebar
-    /// slide; see `freezeContentWidth()`.
-    private var contentLeading: NSLayoutConstraint?
-    private var frozenContentWidth: NSLayoutConstraint?
+    /// A covered flip in flight (`beginContentFlip`): the bitmap of the old layout riding the
+    /// content, where the pixels and the text stood in the window before the reflow, and how
+    /// far the new layout starts from its place.
+    private var flipCover: NSView?
+    private var flipOldRect: CGRect?
+    private var flipOldTextX: CGFloat?
+    private var flipOffset: CGFloat = 0
+    /// The page's own word on where the text stood and stands (`measureTextLeading`), in window
+    /// coordinates; they refine `flipOffset` when both arrive before the motion starts.
+    private var flipMeasuredOldX: CGFloat?
+    private var flipMeasuredNewX: CGFloat?
+    private var flipMeasureEpoch = 0
+    /// The trailing slot's own flip (`setSlotVisible`), and the generation that turns a
+    /// cancelled one's completion into a no-op.
+    private var slotFlipGate: WebPaintGate?
+    private var slotFlipEpoch = 0
+    /// The slide's constraint change, until it has run, and a closing slot's move off screen,
+    /// which waits for the slide's end.
+    private var slotFlipPlacement: (() -> Void)?
+    private var slotFlipParking: (() -> Void)?
+    /// True while an open slot waits to take its new panels' width: no layout pass may refit
+    /// it before its slide starts.
+    private var isSlotRefitDeferred = false
+    /// True while the host runs its own covered flip on the content (the Library slide): the
+    /// slot then moves without one, under the host's cover.
+    var hostOwnsContentFlip = false
 
     // MARK: Trailing slot
 
@@ -102,7 +124,17 @@ final class EditorContainerViewController: NSViewController {
     /// actually moved the slot re-cuts the band.
     private var lastAnnouncedOutlinePanelFrame: CGRect?
     /// The slot's frame in this container's view, nil while hidden.
-    var outlinePanelFrame: CGRect? { isOutlinePanelVisible ? trailingSlot.frame : nil }
+    var outlinePanelFrame: CGRect? {
+        // A slot on its way in or out is on screen somewhere inside its open rect, whatever its
+        // frame says: the band keeps the whole rect clear until the slide ends.
+        if isSlotSliding, let width = slotWidthPin?.constant {
+            let slot = trailingSlot.frame
+            return CGRect(x: view.bounds.maxX - width, y: slot.minY, width: width, height: slot.height)
+        }
+        return isOutlinePanelVisible ? trailingSlot.frame : nil
+    }
+    /// True from the ask to show or hide the slot until its slide has ended.
+    private var isSlotSliding = false
     private(set) var outlinePanelIsOverlay = false
     /// The slot's shown width: the panels' preferred widths fitted to the column (`fitSlotWidth`).
     private var slotWidthPin: NSLayoutConstraint?
@@ -245,8 +277,8 @@ final class EditorContainerViewController: NSViewController {
     override func loadView() {
         let root = EditorContainerView()
         root.wantsLayer = true
-        // A frozen-width content view can overhang the leading edge mid-slide; it must never
-        // paint over the sidebar.
+        // At rest nothing overhangs. The host lifts this for a Library slide, whose content starts
+        // outside these bounds (`placeForSidebarSlide`).
         root.clipsToBounds = true
         root.onAppearanceChange = { [weak self] in
             guard let self else { return }
@@ -269,7 +301,6 @@ final class EditorContainerViewController: NSViewController {
         addEmptyState() // below the surfaces; shown only while no tab is active
 
         let leading = contentView.leadingAnchor.constraint(equalTo: view.leadingAnchor)
-        contentLeading = leading
         // The editor runs full-bleed under the transparent titlebar; the resting offset is done
         // web-side (`setChromeTopInset`).
         let trailingToEdge = contentView.trailingAnchor.constraint(equalTo: view.trailingAnchor)
@@ -424,10 +455,13 @@ final class EditorContainerViewController: NSViewController {
         applySlot(animated: animated)
     }
 
-    /// Show or hide the slot as it stands. The webview reflows inside the container rather than
-    /// sliding under chrome, so a plain constraint animation is enough (no WebPaintGate).
+    /// Show or hide the slot as it stands. Where that resizes the text column (the push lane) it
+    /// is a covered flip: the column reflows once, hidden, and then slides with the slot. An
+    /// overlaying slot moves no text and just slides.
     private func setSlotVisible(_ visible: Bool, animated: Bool) {
         guard visible != isOutlinePanelVisible else { return }
+        landSlotTransition()
+        let pushedBefore = !outlinePanelIsOverlay
         isOutlinePanelVisible = visible
         if visible {
             revealSlotViews()
@@ -438,17 +472,150 @@ final class EditorContainerViewController: NSViewController {
             // trailing corner before the slide began.
             view.layoutSubtreeIfNeeded()
             seed(trailingPanelContents)
-        } else {
-            if trailingPanelContents.contains(.outline) { activeTab?.surface.setOutlineSubscription(false) }
-            outlinePanelIsOverlay = false
-            contentTrailingToPanel?.isActive = false
-            contentTrailingToEdge?.isActive = true
+        } else if trailingPanelContents.contains(.outline) {
+            activeTab?.surface.setOutlineSubscription(false)
         }
-        slotTrailingPin?.constant = visible ? 0 : (slotWidthPin?.constant ?? 0)
-        runSlotLayout(animated: animated)
+        let width = slotWidthPin?.constant ?? 0
+        let place = { [self] in
+            if !visible {
+                outlinePanelIsOverlay = false
+                contentTrailingToPanel?.isActive = false
+                contentTrailingToEdge?.isActive = true
+            }
+        }
+        let park: () -> Void = { [self] in slotTrailingPin?.constant = visible ? 0 : width }
+        guard animated, view.window != nil else {
+            place()
+            park()
+            runSlotLayout(animated: false)
+            return
+        }
+        isSlotSliding = true
+        onOutlinePanelLayoutChanged?()
+        slotFlipEpoch += 1
+        let epoch = slotFlipEpoch
+        // An opening slot takes its final frame at once and is drawn back at the edge until it
+        // slides. A closing one keeps its frame to the end of the slide and parks after it:
+        // AppKit stops drawing the text of a view whose frame has left the window.
+        slotFlipPlacement = { place(); if visible { park() } }
+        slotFlipParking = visible ? nil : park
+        let start: CGFloat = visible ? width : 0
+        let end: CGFloat = visible ? 0 : width
+        let settle = { [weak self] in
+            guard let self, let placement = self.slotFlipPlacement else { return }
+            self.slotFlipPlacement = nil
+            placement()
+            self.view.layoutSubtreeIfNeeded()
+            self.trailingSlot.layer?.chalkHoldSlide(atTranslationX: start)
+        }
+        let slide = { [weak self] (flipsContent: Bool, done: @escaping () -> Void) in
+            guard let self, epoch == self.slotFlipEpoch else { return done() }
+            CATransaction.begin()
+            CATransaction.setCompletionBlock { [weak self] in
+                done()
+                guard let self, epoch == self.slotFlipEpoch else { return }
+                self.landSlotTransition()
+            }
+            self.trailingSlot.layer?.chalkSlide(fromTranslationX: start, toTranslationX: end,
+                                                over: ChalkMetrics.motionSidebar)
+            if flipsContent { self.runContentFlip(over: ChalkMetrics.motionSidebar) }
+            CATransaction.commit()
+        }
+        let reflows = visible ? !outlinePanelIsOverlay : pushedBefore
+        guard reflows, !hostOwnsContentFlip, let seams = webPaintSeams() else {
+            // No text moves (an overlaying slot, no page), or the host's own cover is up.
+            settle()
+            slide(false, {})
+            return
+        }
+        prepareContentFlip()
+        let gate = WebPaintGate(
+            snapshotter: seams.snapshotter,
+            paintGate: seams.paintGate,
+            makeCover: { [weak self] image in self?.beginContentFlip(bitmap: image, of: seams.bitmapSource) },
+            reflow: { [weak self] in
+                settle()
+                self?.holdContentFlip()
+            },
+            reveal: { _, done in slide(true, done) },
+            timing: .beforeMotion)
+        slotFlipGate = gate
+        gate.begin()
     }
 
-    /// Run the pending slot constraints on the sidebar's clock. Reads the live flags at the end,
+    /// Land a slot slide in flight on its final state, at once: its end, and what a newer change
+    /// to the slot (or the host's own slide) does first so it starts from rest.
+    func landSlotTransition() {
+        guard isSlotSliding else { return }
+        slotFlipEpoch += 1
+        let ownedFlip = slotFlipGate != nil
+        slotFlipGate?.cancel()
+        slotFlipGate = nil
+        slotFlipPlacement?()
+        slotFlipPlacement = nil
+        slotFlipParking?()
+        slotFlipParking = nil
+        view.layoutSubtreeIfNeeded()
+        if ownedFlip { endContentFlip() }
+        trailingSlot.layer?.chalkEndSlide()
+        isSlotSliding = false
+        settleSlotViews()
+        onOutlinePanelLayoutChanged?()
+    }
+
+    /// The live surfaces' covered-transition seams: a bitmap of the pixels on screen and the
+    /// pages' paint gate. With several groups, every pane: one bitmap of the pane area, released
+    /// once all have painted, so an unfocused pane never shows bare background under the cover.
+    /// nil when no surface is on screen.
+    func webPaintSeams() -> (snapshotter: WebPaintGate.Snapshotter,
+                             paintGate: WebPaintGate.PaintGate,
+                             bitmapSource: NSView)? {
+        guard let surface = activeSurface, surface.view.window != nil else { return nil }
+        let others = otherShownSurfaces.filter { $0.view.window != nil }
+        guard !others.isEmpty else {
+            return (surface.captureSnapshot, surface.afterNextPaint, surface.view)
+        }
+        let host: NSView = contentView
+        let surfaces = [surface] + others
+        let snapshotter: WebPaintGate.Snapshotter = { done in
+            var images: [NSImage?] = Array(repeating: nil, count: surfaces.count)
+            var pending = surfaces.count
+            for (index, surface) in surfaces.enumerated() {
+                surface.captureSnapshot { image in
+                    images[index] = image
+                    pending -= 1
+                    guard pending == 0 else { return }
+                    done(Self.composite(images, of: surfaces.map(\.view), in: host))
+                }
+            }
+        }
+        let paintGate: WebPaintGate.PaintGate = { ready in
+            var pending = surfaces.count
+            for surface in surfaces {
+                surface.afterNextPaint {
+                    pending -= 1
+                    if pending == 0 { ready() }
+                }
+            }
+        }
+        return (snapshotter, paintGate, host)
+    }
+
+    /// One bitmap of `host` with each view's snapshot at its place; nil when any is missing,
+    /// which a cover treats as "no bitmap".
+    private static func composite(_ images: [NSImage?], of views: [NSView], in host: NSView) -> NSImage? {
+        let pairs = zip(images, views).compactMap { image, view in image.map { ($0, view) } }
+        guard pairs.count == views.count, host.bounds.width > 0, host.bounds.height > 0 else { return nil }
+        return NSImage(size: host.bounds.size, flipped: host.isFlipped) { _ in
+            for (image, view) in pairs {
+                image.draw(in: host.convert(view.bounds, from: view), from: .zero,
+                           operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            }
+            return true
+        }
+    }
+
+    /// Run the pending slot constraints on the panel clock. Reads the live flags at the end,
     /// not the caller's: with a fast close-then-open, a hide's completion fires after the reopen.
     private func runSlotLayout(animated: Bool) {
         let finish = { [weak self] in
@@ -459,7 +626,7 @@ final class EditorContainerViewController: NSViewController {
         if animated, view.window != nil {
             NSAnimationContext.runAnimationGroup({ context in
                 context.duration = ChalkMetrics.motionSidebar
-                context.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                context.timingFunction = ChalkMetrics.motionSlideCurve
                 context.allowsImplicitAnimation = true
                 self.view.layoutSubtreeIfNeeded()
             }, completionHandler: finish)
@@ -491,9 +658,8 @@ final class EditorContainerViewController: NSViewController {
     /// would drop below `ChalkMetrics.outlinePanelPushMinimumEditorWidth`.
     /// Re-evaluated on every layout pass so a window resize flips it.
     private func updateOutlinePanelMode() {
-        // Mid-slide the content is trailing-anchored at a frozen width: swapping the trailing pin
-        // would jump it sideways. `unfreezeContentWidth` re-evaluates after the reflow.
-        guard frozenContentWidth == nil else { return }
+        // The column is pinned ahead of a refit; the pin pair is not this pass's to swap.
+        guard !isSlotRefitDeferred else { return }
         guard isOutlinePanelVisible, let width = slotWidthPin?.constant else { return }
         let column = view.bounds.width
         let overlay = column - width < ChalkMetrics.outlinePanelPushMinimumEditorWidth
@@ -571,6 +737,7 @@ final class EditorContainerViewController: NSViewController {
         if isOutlineShowing, !contents.contains(.outline) {
             activeTab?.surface.setOutlineSubscription(false)
         }
+        landSlotTransition()
         trailingPanelContents = contents
         guard isOutlinePanelVisible else {
             fitSlotWidth()
@@ -579,11 +746,69 @@ final class EditorContainerViewController: NSViewController {
         }
         // At its start before the slide, as in `setSlotVisible`.
         revealSlotViews()
+        isSlotRefitDeferred = true
         view.layoutSubtreeIfNeeded()
+        isSlotRefitDeferred = false
         seed(seeding)
-        fitSlotWidth()
-        updateOutlinePanelMode()
-        runSlotLayout(animated: animated)
+        // A pushed column that stays pushed is a covered flip: it takes the width the refitted
+        // slot will leave it, hidden, and the panels then slide on the same clock as the text.
+        let target = fittedSlotWidth()
+        let staysPushed = !outlinePanelIsOverlay
+            && view.bounds.width - target >= ChalkMetrics.outlinePanelPushMinimumEditorWidth
+        guard animated, staysPushed, !hostOwnsContentFlip, view.window != nil,
+              abs(target - (slotWidthPin?.constant ?? target)) > 0.5,
+              let seams = webPaintSeams() else {
+            fitSlotWidth()
+            updateOutlinePanelMode()
+            runSlotLayout(animated: animated)
+            return
+        }
+        isSlotRefitDeferred = true
+        isSlotSliding = true
+        slotFlipEpoch += 1
+        let epoch = slotFlipEpoch
+        // Until the slide, the column is pinned to where the slot's edge will be.
+        let advance = contentView.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -target)
+        let release = { [weak self] in
+            guard let self else { return }
+            advance.isActive = false
+            self.contentTrailingToPanel?.isActive = true
+            self.isSlotRefitDeferred = false
+            self.fitSlotWidth()
+            self.updateOutlinePanelMode()
+        }
+        slotFlipPlacement = release
+        prepareContentFlip()
+        let gate = WebPaintGate(
+            snapshotter: seams.snapshotter,
+            paintGate: seams.paintGate,
+            makeCover: { [weak self] image in self?.beginContentFlip(bitmap: image, of: seams.bitmapSource) },
+            reflow: { [weak self] in
+                guard let self, epoch == self.slotFlipEpoch else { return }
+                self.contentTrailingToPanel?.isActive = false
+                advance.isActive = true
+                self.view.layoutSubtreeIfNeeded()
+                self.holdContentFlip()
+            },
+            reveal: { [weak self] _, done in
+                guard let self, epoch == self.slotFlipEpoch else { return done() }
+                self.slotFlipPlacement = nil
+                release()
+                self.runContentFlip(over: ChalkMetrics.motionSidebar)
+                NSAnimationContext.runAnimationGroup({ context in
+                    context.duration = ChalkMetrics.motionSidebar
+                    context.timingFunction = ChalkMetrics.motionSlideCurve
+                    context.allowsImplicitAnimation = true
+                    self.view.layoutSubtreeIfNeeded()
+                }, completionHandler: { [weak self] in
+                    done()
+                    guard let self, epoch == self.slotFlipEpoch else { return }
+                    self.landSlotTransition()
+                })
+            },
+            timing: .beforeMotion)
+        slotFlipGate = gate
+        gate.begin()
     }
 
     /// Fill the panel from the active tab before the first push lands.
@@ -630,16 +855,12 @@ final class EditorContainerViewController: NSViewController {
     /// (`HeaderBarView.stripTrailing`). Two panels also leave the editor its push width while
     /// they can, or one ⌘K would throw the text under the slot. The PDF gives way first.
     private func fitSlotWidth() {
-        guard let slotPin = slotWidthPin else { return }
+        // An open slot changing its panels refits when its slide starts (`presentSlot`).
+        guard let slotPin = slotWidthPin, !isSlotRefitDeferred else { return }
         let hasOutline = trailingPanelContents.contains(.outline)
         let hasPDF = trailingPanelContents.contains(.pdf)
-        let column = view.bounds.width
-        var room = column - slotLeadingLimit
-        if hasOutline, hasPDF { room = min(room, column - ChalkMetrics.outlinePanelPushMinimumEditorWidth) }
-        let outlineMinimum = hasOutline ? Self.widthRange(of: .outline).lowerBound : 0
         let pdfMinimum = hasPDF ? Self.widthRange(of: .pdf).lowerBound : 0
-        let wanted = (hasOutline ? preferredOutlineWidth : 0) + (hasPDF ? preferredPDFWidth : 0)
-        let fitted = max(outlineMinimum + pdfMinimum, min(wanted, room))
+        let fitted = fittedSlotWidth()
 
         // A panel out of the slot keeps its preferred width for its slide.
         let outline = hasOutline ? min(preferredOutlineWidth, fitted - pdfMinimum) : preferredOutlineWidth
@@ -649,7 +870,21 @@ final class EditorContainerViewController: NSViewController {
         Self.set(pdfWidthPin, to: pdf)
         Self.set(outlineTrailingPin, to: hasOutline ? 0 : outline)
         Self.set(slotPin, to: fitted)
-        if !isOutlinePanelVisible { Self.set(slotTrailingPin, to: fitted) }
+        // A closing slot parks itself when its slide ends; a pass before that must not.
+        if !isOutlinePanelVisible, !isSlotSliding { Self.set(slotTrailingPin, to: fitted) }
+    }
+
+    /// The slot's width for what it holds now, in the column as it stands.
+    private func fittedSlotWidth() -> CGFloat {
+        let hasOutline = trailingPanelContents.contains(.outline)
+        let hasPDF = trailingPanelContents.contains(.pdf)
+        let column = view.bounds.width
+        var room = column - slotLeadingLimit
+        if hasOutline, hasPDF { room = min(room, column - ChalkMetrics.outlinePanelPushMinimumEditorWidth) }
+        let outlineMinimum = hasOutline ? Self.widthRange(of: .outline).lowerBound : 0
+        let pdfMinimum = hasPDF ? Self.widthRange(of: .pdf).lowerBound : 0
+        let wanted = (hasOutline ? preferredOutlineWidth : 0) + (hasPDF ? preferredPDFWidth : 0)
+        return max(outlineMinimum + pdfMinimum, min(wanted, room))
     }
 
     /// Layout re-fits on every pass, so a write that changes nothing must not dirty it again.
@@ -662,9 +897,6 @@ final class EditorContainerViewController: NSViewController {
     func setSlotLeadingLimit(_ x: CGFloat) {
         guard abs(x - slotLeadingLimit) > 0.5 else { return }
         slotLeadingLimit = x
-        // Mid-slide a pushed column is pinned to the slot at a frozen width: resizing the slot
-        // would jump it sideways. `unfreezeContentWidth` refits.
-        guard frozenContentWidth == nil else { return }
         fitSlotWidth()
         updateOutlinePanelMode()
     }
@@ -681,50 +913,116 @@ final class EditorContainerViewController: NSViewController {
         }
     }
 
-    /// Pin the content at its current width (trailing-anchored) for a sidebar slide. The webview
-    /// paints asynchronously, so any bounds change mid-animation flashes stale tiles; the caller
-    /// animates a pure translation instead and masks the one reflow in `unfreezeContentWidth`.
-    func freezeContentWidth() {
-        unfreezeContentWidth()
-        let frozen = contentView.widthAnchor.constraint(
-            equalToConstant: contentView.bounds.width)
-        contentLeading?.isActive = false
-        frozen.isActive = true
-        frozenContentWidth = frozen
+    // MARK: Covered flip (docs/motion.md "The covered flip")
+    //
+    // A panel that resizes the text column cannot animate the webview's bounds: the page paints
+    // asynchronously, so every frame of a live resize shows stale tiles. The column therefore
+    // reflows ONCE, before anything moves, under a bitmap of its old pixels; then the new layout
+    // slides from where the old text stood to its own place, the bitmap riding along and fading.
+    // The two layouts cross-fade in motion, and the motion's end is the transition's end.
+
+    /// Where the text column starts, in window coordinates. The page centres a column of
+    /// `Preferences.editorMeasure` and anchors it to the leading edge below that width; with
+    /// several groups each pane does so on its own, and the content's edge stands in.
+    private var textLeadingInWindow: CGFloat {
+        let frame = contentView.convert(contentView.bounds, to: nil)
+        guard groups.count == 1 else { return frame.minX }
+        return frame.minX + max(0, (frame.width - CGFloat(Preferences.editorMeasure)) / 2)
     }
 
-    /// The animatable half of the slide, on the caller's clock. The text column is centered, so
-    /// half the width change lands it where the post-reflow layout will.
-    func slideContent(by offset: CGFloat, over duration: TimeInterval) {
-        contentView.layer?.chalkSlide(toTranslationX: offset, over: duration)
+    /// Ask one page where its text stands, in window coordinates. The view's origin is read now:
+    /// the answer is about the layout the page has at the ask.
+    private func measureTextLeadingInWindow(_ store: @escaping (CGFloat) -> Void) {
+        guard groups.count == 1, let surface = activeSurface, surface.view.window != nil else { return }
+        let origin = surface.view.convert(NSPoint.zero, to: nil).x
+        let epoch = flipMeasureEpoch
+        surface.measureTextLeading { [weak self] left in
+            guard let self, epoch == self.flipMeasureEpoch, let left else { return }
+            store(origin + left)
+        }
     }
 
-    /// Restore edge-pinning: the transition's single width reflow, while nothing is moving.
-    func unfreezeContentWidth() {
-        guard let frozen = frozenContentWidth else { return }
+    /// Step zero, when the transition is asked for: have the page say where the old text is.
+    func prepareContentFlip() {
+        endContentFlip()
+        measureTextLeadingInWindow { [weak self] x in self?.flipMeasuredOldX = x }
+    }
+
+    /// Step one, before the reflow: remember where the text stands and put `image`, a bitmap of
+    /// `source`'s pixels, over them. Returns the cover; nil without a bitmap, and the flip then
+    /// runs uncovered.
+    @discardableResult
+    func beginContentFlip(bitmap image: NSImage?, of source: NSView?) -> NSView? {
+        flipOldTextX = textLeadingInWindow
+        guard let image, let source, source.window != nil else { return nil }
+        let rect = source.convert(source.bounds, to: nil)
+        flipOldRect = rect
+        let cover = NSImageView.chalkSnapshot(image, frame: contentView.convert(rect, from: nil))
+        contentView.addSubview(cover, positioned: .above, relativeTo: nil)
+        flipCover = cover
+        return cover
+    }
+
+    /// Step two, right after the reflow and its layout pass: hold the new layout where the old
+    /// text stood. The cover keeps its place on screen through the hold.
+    func holdContentFlip() {
+        guard let oldTextX = flipOldTextX else { return }
         #if DEBUG
-        reflowCountForTesting += 1
+        contentFlipCountForTesting += 1
         #endif
-        frozen.isActive = false
-        frozenContentWidth = nil
+        applyFlipOffset(oldTextX - textLeadingInWindow)
+        contentView.layer?.chalkHoldSlide(atTranslationX: flipOffset)
+        measureTextLeadingInWindow { [weak self] x in self?.flipMeasuredNewX = x }
+    }
+
+    /// The cover is drawn with the content's translation, so its frame backs the offset out.
+    private func applyFlipOffset(_ offset: CGFloat) {
+        flipOffset = offset
+        if let cover = flipCover, let rect = flipOldRect {
+            cover.frame = contentView.convert(rect, from: nil).offsetBy(dx: -offset, dy: 0)
+        }
+    }
+
+    /// Step three, on the caller's clock: the content glides home while the cover fades.
+    func runContentFlip(over duration: TimeInterval) {
+        // The frames' arithmetic misses what only the page knows (its scrollbar's width); a few
+        // points of error would show as a doubled line while the two layouts cross.
+        if flipOldTextX != nil, let old = flipMeasuredOldX, let new = flipMeasuredNewX {
+            applyFlipOffset(old - new)
+        }
+        contentView.layer?.chalkSlide(fromTranslationX: flipOffset, toTranslationX: 0, over: duration)
+        guard let layer = flipCover?.layer else { return }
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 1
+        fade.toValue = 0
+        fade.duration = min(duration, ChalkMetrics.motionFast)
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        layer.opacity = 0
+        layer.add(fade, forKey: "chalk.flip.fade")
+    }
+
+    /// The end, and the cancel lane: the content at rest in its frame, no cover.
+    func endContentFlip() {
+        flipCover?.removeFromSuperview()
+        flipCover = nil
+        flipOldRect = nil
+        flipOldTextX = nil
+        flipOffset = 0
+        flipMeasuredOldX = nil
+        flipMeasuredNewX = nil
+        flipMeasureEpoch += 1
         contentView.layer?.chalkEndSlide()
-        contentLeading?.isActive = true
-        view.layoutSubtreeIfNeeded()
-        // The slide may have narrowed the column past the slot and crossed the push/overlay
-        // threshold while frozen.
-        fitSlotWidth()
-        updateOutlinePanelMode()
     }
 
     #if DEBUG
-    /// Contract probes (SidebarSlideContractTests). Counts only unfreezes that released a frozen
-    /// width, so "one transition, one reflow" is assertable.
-    private(set) var reflowCountForTesting = 0
-    var isContentWidthFrozenForTesting: Bool { frozenContentWidth != nil }
-    var contentTransformForTesting: CGAffineTransform {
-        contentView.layer.map { CATransform3DGetAffineTransform($0.transform) } ?? .identity
-    }
-    /// Bounds, not frame: the slide moves the frame; the contract is that the size never changes.
+    /// Contract probes (SidebarSlideContractTests).
+    var isContentFlipInFlightForTesting: Bool { flipOldTextX != nil }
+    var contentFlipOffsetForTesting: CGFloat { flipOffset }
+    var hasContentFlipCoverForTesting: Bool { flipCover != nil }
+    /// Whether the content is drawn away from its frame (held, or sliding home).
+    var isContentSlidingForTesting: Bool { contentView.layer?.animation(forKey: CALayer.chalkSlideKey) != nil }
+    /// How many flips have reflowed the content: one per transition.
+    private(set) var contentFlipCountForTesting = 0
     var contentViewBoundsForTesting: CGRect { contentView.bounds }
     #endif
 
@@ -757,11 +1055,15 @@ final class EditorContainerViewController: NSViewController {
     override func viewDidLayout() {
         super.viewDidLayout()
         #if DEBUG
-        let line = "layout content=\(contentView.frame) active=\(activeTab?.surface.view.frame ?? .zero) panelHidden=\(trailingSlot.isHidden) panel=\(trailingSlot.frame) frozen=\(frozenContentWidth != nil)"
+        let line = "layout content=\(contentView.frame) active=\(activeTab?.surface.view.frame ?? .zero) panelHidden=\(trailingSlot.isHidden) panel=\(trailingSlot.frame) flip=\(flipOldTextX != nil)"
         if line != lastTracedLayout { lastTracedLayout = line; DebugTrace.log(line) }
         #endif
         syncActiveSurfaceAppearance()
-        if frozenContentWidth == nil { fitSlotWidth() }
+        for group in groups {
+            guard let tab = group.activeTab, tab.surface.view.superview != nil else { continue }
+            tab.lastShownSize = tab.surface.view.bounds.size
+        }
+        fitSlotWidth()
         updateOutlinePanelMode()
         let panelFrame = outlinePanelFrame
         if panelFrame != lastAnnouncedOutlinePanelFrame {
@@ -1397,11 +1699,11 @@ final class EditorContainerViewController: NSViewController {
             let outgoingSurface = group.activeTab?.surface
             if isOutlineShowing { group.activeTab?.surface.setOutlineSubscription(false) }
             group.activeTab = tab
-            dressAndInstall(tab)
+            let stale = dressAndInstall(tab)
             // Each tab keeps its own PDF; the outline follows the window.
             applySlot(animated: false)
             if let outgoingSurface, outgoingSurface.view !== tab.surface.view {
-                crossFade(from: outgoingSurface, to: tab.surface)
+                crossFade(from: outgoingSurface, to: tab.surface, waitingForPaint: stale)
             }
         } else {
             // Re-activating a shown tab still installs, so a detached surface is repaired.
@@ -1426,7 +1728,14 @@ final class EditorContainerViewController: NSViewController {
 
     /// Dress a surface about to be shown (appearance, chrome-top) BEFORE install, so it never
     /// flashes a stale theme or band height (docs/motion.md "Tab switch").
-    private func dressAndInstall(_ tab: Tab) {
+    /// Returns whether the surface came back at a size it was not last laid out for; it is then
+    /// covered until its page has painted, so the old layout never shows for a frame.
+    @discardableResult
+    private func dressAndInstall(_ tab: Tab) -> Bool {
+        let pane = group(of: tab)?.pane.bounds.size ?? .zero
+        let last = tab.lastShownSize
+        let stale = last != .zero && pane != .zero
+            && (abs(last.width - pane.width) > 0.5 || abs(last.height - pane.height) > 0.5)
         pushedDark = view.effectiveAppearance.isChalkDark
         pushedTheme = ChalkAppearance.theme
         pushAppearance(to: tab.surface, dark: pushedDark == true, theme: ChalkAppearance.theme)
@@ -1443,6 +1752,8 @@ final class EditorContainerViewController: NSViewController {
         #if DEBUG
         activateEventTrailForTesting.append("install")
         #endif
+        if stale { tab.surface.coverUntilNextPaint() }
+        return stale
     }
 
     /// Every activation focuses the editor, a turn later so the triggering control (tab chip,
@@ -1460,7 +1771,10 @@ final class EditorContainerViewController: NSViewController {
     /// incoming goes in under the outgoing, which keeps the screen until its snapshot lands (or
     /// the backstop gives up on it); then the bitmap replaces it on top and fades out.
     /// Reduce Motion, the instant test policy and an unhosted container swap instantly.
-    private func crossFade(from outgoingSurface: EditorSurface, to incomingSurface: EditorSurface) {
+    /// `waitingForPaint`: the incoming page is covered until it repaints (`dressAndInstall`), so
+    /// the outgoing bitmap holds until then instead of fading onto a blank column.
+    private func crossFade(from outgoingSurface: EditorSurface, to incomingSurface: EditorSurface,
+                           waitingForPaint: Bool = false) {
         let outgoing = outgoingSurface.view
         let incoming = incomingSurface.view
         incoming.alphaValue = 1
@@ -1488,15 +1802,23 @@ final class EditorContainerViewController: NSViewController {
             outgoing.removeFromSuperview()
             #if DEBUG
             self.activateEventTrailForTesting.append("fade-begin")
-            DebugTrace.log("tab cross-fade: bitmap fade over \(ChalkMetrics.motionFast)")
+            DebugTrace.log("tab cross-fade: bitmap fade over \(ChalkMetrics.motionTab)")
             #endif
-            NSAnimationContext.runAnimationGroup({ context in
-                context.duration = ChalkMetrics.motionFast
-                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-                bitmap.animator().alphaValue = 0
-            }, completionHandler: {
-                bitmap.removeFromSuperview()
-            })
+            var fading = false
+            let fade = {
+                guard !fading else { return }
+                fading = true
+                NSAnimationContext.runAnimationGroup({ context in
+                    context.duration = ChalkMetrics.motionTab
+                    context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    bitmap.animator().alphaValue = 0
+                }, completionHandler: {
+                    bitmap.removeFromSuperview()
+                })
+            }
+            guard waitingForPaint else { return fade() }
+            incomingSurface.afterNextPaint(fade)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: fade)
         }
         // Always a turn later, even for a surface that answers at once: the contract is both
         // surfaces hosted through the switch's turn (TabSwitchContractTests).

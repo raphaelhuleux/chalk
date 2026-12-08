@@ -120,8 +120,8 @@
     "keybindings": [
       {
         "command": "workbench.action.reopenWithEditor",
-        "key": "ctrl+shift+;",
-        "mac": "cmd+shift+;",
+        "key": "ctrl+alt+;",
+        "mac": "cmd+alt+;",
         "when": "(resourceExtname == .tex || resourceExtname == .md || resourceExtname == .qmd) && activeCustomEditorId != chalk.texEditor && activeCustomEditorId != chalk.markdownEditor"
       },
       {
@@ -167,16 +167,74 @@
         "when": "(activeCustomEditorId == chalk.texEditor || activeCustomEditorId == chalk.markdownEditor) && editorAreaFocus"
       },
       {
+        "command": "chalk.editorHandledKey",
+        "key": "ctrl+b",
+        "mac": "cmd+b",
+        "when": "(activeCustomEditorId == chalk.texEditor || activeCustomEditorId == chalk.markdownEditor) && editorAreaFocus"
+      },
+      {
+        "command": "chalk.editorHandledKey",
+        "key": "ctrl+i",
+        "mac": "cmd+i",
+        "when": "(activeCustomEditorId == chalk.texEditor || activeCustomEditorId == chalk.markdownEditor) && editorAreaFocus"
+      },
+      {
+        "command": "chalk.editorHandledKey",
+        "key": "ctrl+f",
+        "mac": "cmd+f",
+        "when": "(activeCustomEditorId == chalk.texEditor || activeCustomEditorId == chalk.markdownEditor) && editorAreaFocus"
+      },
+      {
+        "command": "chalk.editorHandledKey",
+        "key": "ctrl+shift+;",
+        "mac": "cmd+shift+;",
+        "when": "(activeCustomEditorId == chalk.texEditor || activeCustomEditorId == chalk.markdownEditor) && editorAreaFocus"
+      },
+      {
+        "command": "chalk.editorHandledKey",
+        "key": "ctrl+enter",
+        "mac": "cmd+enter",
+        "when": "(activeCustomEditorId == chalk.texEditor || activeCustomEditorId == chalk.markdownEditor) && editorAreaFocus"
+      },
+      {
+        "command": "chalk.editorHandledKey",
+        "key": "alt+u",
+        "mac": "cmd+shift+u",
+        "when": "(activeCustomEditorId == chalk.texEditor || activeCustomEditorId == chalk.markdownEditor) && editorAreaFocus"
+      },
+      {
+        "command": "chalk.editorHandledKey",
+        "key": "ctrl+alt+0",
+        "mac": "cmd+alt+0",
+        "when": "(activeCustomEditorId == chalk.texEditor || activeCustomEditorId == chalk.markdownEditor) && editorAreaFocus"
+      },
+      {
+        "command": "chalk.editorHandledKey",
+        "key": "ctrl+home",
+        "mac": "cmd+up",
+        "when": "(activeCustomEditorId == chalk.texEditor || activeCustomEditorId == chalk.markdownEditor) && editorAreaFocus"
+      },
+      {
+        "command": "chalk.editorHandledKey",
+        "key": "alt+up",
+        "when": "(activeCustomEditorId == chalk.texEditor || activeCustomEditorId == chalk.markdownEditor) && editorAreaFocus"
+      },
+      {
+        "command": "chalk.editorHandledKey",
+        "key": "alt+down",
+        "when": "(activeCustomEditorId == chalk.texEditor || activeCustomEditorId == chalk.markdownEditor) && editorAreaFocus"
+      },
+      {
         "command": "chalk.latex.build",
         "key": "ctrl+alt+b",
-        "mac": "cmd+alt+b",
-        "when": "activeCustomEditorId == chalk.texEditor"
+        "mac": "cmd+r",
+        "when": "activeCustomEditorId == chalk.texEditor && editorAreaFocus"
       },
       {
         "command": "chalk.latex.viewPdf",
         "key": "ctrl+alt+v",
-        "mac": "cmd+alt+v",
-        "when": "activeCustomEditorId == chalk.texEditor"
+        "mac": "cmd+alt+p",
+        "when": "activeCustomEditorId == chalk.texEditor && editorAreaFocus"
       }
     ],
     "configuration": {

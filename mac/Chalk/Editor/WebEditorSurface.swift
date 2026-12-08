@@ -9,7 +9,11 @@ import os
 /// Cmd-key the page consumes (`preventDefault`, see `SHELL_COMMANDS` in web/src/native-host.ts)
 /// comes back over the transport-internal `command` message too. One press can arrive over both
 /// lanes, which `RootSplitViewController.admitShellAction` collapses. Copy and cut are WebKit's own on AppKit.
-final class EditorWebView: WKWebView {}
+final class EditorWebView: WKWebView {
+    /// Set around the shell's own grab (`WebEditorSurface.focusEditor`), which
+    /// `EditorWindow.makeFirstResponder` tells from the page's.
+    var isTakingKeyboard = false
+}
 
 /// The surface's view: holds the web view under the pre-paint cover. The container installs
 /// and removes the host; the cover is the host's own business.
@@ -204,6 +208,22 @@ final class WebEditorSurface: NSObject, EditorSurface {
             "await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))",
             in: nil, in: .page
         ) { _ in completion() }
+    }
+
+    func coverUntilNextPaint() {
+        // Before `ready` the pre-paint cover is already up and lifts on its own clock.
+        guard isReady, !host.isCovering else { return }
+        host.coverWebView()
+        revealWebView(afterPaint: true)
+    }
+
+    func measureTextLeading(_ completion: @escaping (CGFloat?) -> Void) {
+        guard hasBooted else { return completion(nil) }
+        // Reading the rect makes the page lay out, so this answers for the bounds the web view
+        // has now, ahead of the paint.
+        webView.evaluateJavaScript(
+            "(function(){var c=document.querySelector('.cm-content');return c?c.getBoundingClientRect().left:null})()"
+        ) { result, _ in completion((result as? NSNumber).map { CGFloat($0.doubleValue) }) }
     }
 
     /// Called on the tab's first show. Until then the WKWebView holds no page, no web content
@@ -541,7 +561,9 @@ final class WebEditorSurface: NSObject, EditorSurface {
     private var wantsFocusOnReady = false
 
     func focusEditor() {
+        webView.isTakingKeyboard = true
         webView.window?.makeFirstResponder(webView)
+        webView.isTakingKeyboard = false
         guard isReady else {
             wantsFocusOnReady = true
             return

@@ -67,6 +67,14 @@ final class SidebarViewController: NSViewController {
     /// retargets any open tab at or under `from`, keeping unsaved edits.
     var onFileMoved: ((_ from: URL, _ to: URL) -> Void)?
     #if DEBUG
+    /// The debug script's `toggle-folder`: the first folder row, as a click on it.
+    func toggleFirstFolderForDebug() {
+        var folder: LibraryRowItem?
+        for section in sections {
+            Self.walk(section.children) { if folder == nil, $0.node.isDirectory { folder = $0 } }
+        }
+        if let folder { toggleFolderExpansion(folder.node) }
+    }
     /// Fires on main after any sidebar file operation finishes, success or
     /// failure. The operations run off the main thread (`CoordinatedFileMove`,
     /// `runFileWork`), so tests await this before asserting on-disk state.
@@ -113,7 +121,7 @@ final class SidebarViewController: NSViewController {
     /// Internal, not private: the rename editor and the file operations reach
     /// the rows through it.
     let outlineView = LibraryOutlineView()
-    let scrollView = NSScrollView()
+    let scrollView = OverlayScrollView()
     /// Shown centered when the Library has no Locations at all.
     private let emptyStateLabel = NSTextField(wrappingLabelWithString: "")
 
@@ -652,10 +660,16 @@ final class SidebarViewController: NSViewController {
     /// will-expand hook loads the revealed subfolders' children.
     private func toggleFolderExpansion(_ node: FileNode) {
         guard let item = item(for: node) else { return }
-        if item.isExpanded {
-            outlineView.collapseItem(item)
-        } else {
-            outlineView.expandItem(item)
+        // Through the animator the rows below slide and the children fade; a bare call pops.
+        let table: NSOutlineView = view.chalkMotionAllowed ? outlineView.animator() : outlineView
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = ChalkMetrics.motionFast
+            context.timingFunction = ChalkMetrics.motionSlideCurve
+            if item.isExpanded {
+                table.collapseItem(item)
+            } else {
+                table.expandItem(item)
+            }
         }
         repaintRows(for: [node])
     }

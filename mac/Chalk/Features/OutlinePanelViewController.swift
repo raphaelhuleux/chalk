@@ -25,7 +25,7 @@ final class OutlinePanelViewController: NSViewController {
     /// Any row folds: every title then steps past a chevron column.
     private var hasGutter = false
 
-    private let scrollView = NSScrollView()
+    private let scrollView = OverlayScrollView()
     private let tableView = NSTableView()
     private let emptyLabel = NSTextField(labelWithString: "No headings")
     private let edge = FlippedView()

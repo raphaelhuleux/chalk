@@ -3,15 +3,16 @@ import ChalkKit
 @testable import Chalk
 
 /// docs/motion.md "Sidebar show/hide", the testable half. The slide itself is
-/// visual; what a test can pin is the t=0 facts (the surface frozen and
-/// purely translated over a snapped placement), the single covered reflow at
-/// the end, the guaranteed release under a dead snapshotter, that a rapid
-/// re-toggle cancels the pending release, and that the settled layout is the
-/// layout a fresh root shows.
+/// visual; what a test can pin is the order of the covered flip (nothing
+/// changes in the turn of the ask; the one reflow lands before the motion,
+/// with the content held where the old text stood; the chips move only with
+/// the slide), the guaranteed start under a dead snapshotter, that a rapid
+/// re-toggle lands the slide in flight and discards its late answers, and
+/// that the settled layout is the layout a fresh root shows.
 ///
 /// These tests run the REAL animated lane (`motionPolicyForTesting` stays
 /// `.system`), so each one waits out the `motionSidebar` clock plus the
-/// settle backstops; the injected snapshotter/paint-gate seams keep the async
+/// gate's backstops; the injected snapshotter/paint-gate seams keep the async
 /// half deterministic.
 @MainActor
 final class SidebarSlideContractTests: XCTestCase {
@@ -65,12 +66,21 @@ final class SidebarSlideContractTests: XCTestCase {
     private func pumpUntilSettled(_ root: RootSplitViewController, seconds: TimeInterval = 3.0) {
         pump(upTo: seconds) {
             !root.isSidebarTransitionInFlightForTesting
-                && !root.editorForTesting.isContentWidthFrozenForTesting
+                && !root.editorForTesting.isContentFlipInFlightForTesting
         }
     }
 
-    /// Instant snapshot/paint seams: the settle machinery runs in full, with
-    /// no dependency on a real web process's timing.
+    /// Wait for the flip's reflow: the frames final, the content held.
+    private func pumpUntilPlaced(_ root: RootSplitViewController) {
+        pump(upTo: 2.0) { root.editorForTesting.isContentSlidingForTesting }
+    }
+
+    private func isSliding(_ view: NSView) -> Bool {
+        view.layer?.animation(forKey: CALayer.chalkSlideKey) != nil
+    }
+
+    /// Instant snapshot/paint seams: the gate runs in full, with no
+    /// dependency on a real web process's timing.
     private func injectFastSettle(on root: RootSplitViewController) {
         root.sidebarSnapshotterForTesting = { done in
             DispatchQueue.main.async { done(nil) }
@@ -92,21 +102,27 @@ final class SidebarSlideContractTests: XCTestCase {
         XCTAssertTrue(root.sidebarForTesting.view.isDescendant(of: root.sidebarColumnForTesting))
     }
 
-    /// The hide posts the chips' TARGET inset at slide start and lands the
-    /// placement only in its completion, so a layout pass in between measures
-    /// the old, still-tiled divider. Posting that would jump the chips back
-    /// mid-slide.
+    /// The chips move with the slide, not before it: a layout pass between
+    /// the ask and the motion measures a divider that has not moved yet, and
+    /// one mid-slide measures a still-tiled column. Neither may post.
     func testALayoutPassMidHideDoesNotRepostTheDivider() throws {
         try XCTSkipIf(TestAccessibility.isReduceMotionEnabled,
                       "Reduce Motion routes to the instant branch")
         let root = makeShownRoot()
         injectFastSettle(on: root)
-        XCTAssertGreaterThan(root.stripLeadingInsetForTesting, 0,
-                             "precondition: the chips sit past the divider")
+        let resting = root.stripLeadingInsetForTesting
+        XCTAssertGreaterThan(resting, 0, "precondition: the chips sit past the divider")
 
         root.cmdToggleSidebar()
+        root.view.needsLayout = true
+        root.view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(root.stripLeadingInsetForTesting, resting, accuracy: 0.5,
+                       "nothing moves in the turn of the ask")
+
+        pump(upTo: 2.0) { root.stripLeadingInsetForTesting < 0.5 }
         XCTAssertEqual(root.stripLeadingInsetForTesting, 0, accuracy: 0.5,
-                       "the target is posted at slide start")
+                       "the target is posted when the slide starts")
+        XCTAssertTrue(root.isSidebarTransitionInFlightForTesting, "posted at the START of the motion")
         root.view.needsLayout = true
         root.view.layoutSubtreeIfNeeded()
         XCTAssertEqual(root.stripLeadingInsetForTesting, 0, accuracy: 0.5,
@@ -116,22 +132,25 @@ final class SidebarSlideContractTests: XCTestCase {
         XCTAssertEqual(root.stripLeadingInsetForTesting, 0, accuracy: 0.5)
     }
 
-    /// The behavioural twin: during an animated hide the editor column must
-    /// stay where it is. Only the Library moves.
-    func testAnimatedHideDoesNotDragTheEditorColumn() throws {
+    /// During an animated hide the Library keeps its frame and slides on its
+    /// layer, while the editor has already taken the column's room.
+    func testAnimatedHideSlidesTheLibraryOverTheWidenedEditor() throws {
         try XCTSkipIf(TestAccessibility.isReduceMotionEnabled,
                       "Reduce Motion routes to the instant branch")
         let root = makeShownRoot()
         injectFastSettle(on: root)
         let editorView = root.editorForTesting.view
         let before = root.view.convert(editorView.bounds, from: editorView)
+        XCTAssertGreaterThan(before.minX, 0, "precondition: the editor starts past the Library")
 
         root.cmdToggleSidebar()
+        pumpUntilPlaced(root)
         let during = root.view.convert(editorView.bounds, from: editorView)
-        XCTAssertEqual(during.minX, before.minX, accuracy: 0.5,
-                       "the editor column must not be translated by the Library's slide")
-        XCTAssertFalse(CATransform3DIsIdentity(root.sidebarColumnForTesting.layer?.transform ?? CATransform3DIdentity),
-                       "the Library column is what slides")
+        XCTAssertEqual(during.minX, 0, accuracy: 0.5,
+                       "the reflow gives the editor the Library's room before the motion")
+        XCTAssertTrue(root.isSidebarVisible, "the Library stays up for its slide out")
+        XCTAssertFalse(root.sidebarColumnForTesting.isHidden)
+        XCTAssertTrue(isSliding(root.sidebarColumnForTesting), "the Library column is what slides")
 
         pumpUntilSettled(root)
     }
@@ -151,8 +170,9 @@ final class SidebarSlideContractTests: XCTestCase {
 
         XCTAssertFalse(root.isSidebarVisible, "the animated hide must actually hide the Library")
         XCTAssertNil(root.chromeLayout(for: hiddenState).libraryPanel)
-        XCTAssertTrue(CATransform3DIsIdentity(root.sidebarColumnForTesting.layer?.transform ?? CATransform3DIdentity),
-                      "the slide leaves no transform behind")
+        XCTAssertFalse(isSliding(root.sidebarColumnForTesting), "the slide leaves nothing on the column")
+        XCTAssertFalse(root.editorForTesting.isContentSlidingForTesting,
+                       "the slide leaves nothing on the content")
     }
 
     /// And the Library must come back afterwards.
@@ -171,42 +191,48 @@ final class SidebarSlideContractTests: XCTestCase {
         XCTAssertNotNil(root.chromeLayout(for: shownState).libraryPanel)
     }
 
-    // MARK: - t=0 facts
+    // MARK: - The order of the flip
 
-    func testSlideStartSnapsThePlacementAndFreezesTheTranslatedSurface() throws {
+    func testTheReflowLandsBeforeTheMotionWithTheContentHeld() throws {
         try XCTSkipIf(TestAccessibility.isReduceMotionEnabled,
-                      "Reduce Motion routes to the instant branch; the t=0 facts are about the animated lane")
+                      "Reduce Motion routes to the instant branch; the order is about the animated lane")
         let root = makeRoot()
         injectFastSettle(on: root)
         let boundsBefore = root.editorForTesting.contentViewBoundsForTesting
 
         root.applyTransitionForTesting(.sidebar(true))
 
-        // Same turn, nothing settled: the placement is already snapped, the
-        // surface is width-frozen and purely translated, and its bounds have
-        // not changed; the webview never reflows mid-motion.
-        XCTAssertTrue(root.isSidebarVisible,
-                      "the placement snaps at slide START, not at the end")
-        XCTAssertTrue(root.editorForTesting.isContentWidthFrozenForTesting,
-                      "the surface's width must be frozen for the whole slide")
-        XCTAssertFalse(root.editorForTesting.contentTransformForTesting.isIdentity,
-                       "the visible motion is a pure translation of the frozen surface")
+        // Same turn: the old pixels are still being asked for, so nothing on
+        // screen may have changed yet.
+        XCTAssertFalse(root.isSidebarVisible, "the placement waits for the cover")
         XCTAssertEqual(root.editorForTesting.contentViewBoundsForTesting.size.width,
                        boundsBefore.size.width, accuracy: 0.5,
-                       "the surface's bounds must not change at slide start; that reflow is the flicker")
-        let postedInset = root.stripLeadingInsetForTesting
-        XCTAssertGreaterThan(postedInset, 0, "the chips' target is posted with the snap")
+                       "the surface must not reflow before its pixels are captured")
+        XCTAssertEqual(root.stripLeadingInsetForTesting, 0, accuracy: 0.5,
+                       "the chips wait for the slide")
+        XCTAssertTrue(root.isSidebarTransitionInFlightForTesting)
+
+        // The reflow: frames final, the Library and the text drawn back where
+        // they came from.
+        pumpUntilPlaced(root)
+        XCTAssertTrue(root.isSidebarVisible, "the placement snaps in the reflow, before the motion")
+        XCTAssertLessThan(root.editorForTesting.contentViewBoundsForTesting.size.width,
+                          boundsBefore.size.width - 1,
+                          "the one reflow is the surface taking its final width")
+        XCTAssertLessThan(root.editorForTesting.contentFlipOffsetForTesting, 0,
+                          "the narrower layout starts where the old text stood, leading of its place")
+        XCTAssertTrue(isSliding(root.sidebarColumnForTesting), "the Library starts off screen and slides in")
 
         pumpUntilSettled(root)
-        XCTAssertFalse(root.editorForTesting.isContentWidthFrozenForTesting,
+        XCTAssertFalse(root.editorForTesting.isContentFlipInFlightForTesting,
                        "the slide must end released")
-        XCTAssertEqual(root.stripLeadingInsetForTesting, postedInset, accuracy: 0.5,
-                       "the settle lands on the inset the snap posted")
+        XCTAssertFalse(root.editorForTesting.isContentSlidingForTesting)
+        XCTAssertGreaterThan(root.stripLeadingInsetForTesting, 0, "the chips rode the slide to the divider")
     }
 
     // MARK: - One reflow, onto the fresh layout
 
-    func testSettleReflowsExactlyOnceOntoTheFreshLayout() throws {
+    func testTheFlipReflowsExactlyOnceOntoTheFreshLayout() throws {
         try XCTSkipIf(TestAccessibility.isReduceMotionEnabled)
         let shown = hiddenState.applying(.sidebar(true))
         // Fresh oracle FIRST: building it re-points the host window's root.
@@ -217,14 +243,14 @@ final class SidebarSlideContractTests: XCTestCase {
 
         let root = makeRoot()
         injectFastSettle(on: root)
-        let reflowsBefore = root.editorForTesting.reflowCountForTesting
+        let flipsBefore = root.editorForTesting.contentFlipCountForTesting
 
         root.applyTransitionForTesting(.sidebar(true))
         pumpUntilSettled(root)
         host.settleToFixedPoint(root, state: shown)
 
-        XCTAssertEqual(root.editorForTesting.reflowCountForTesting, reflowsBefore + 1,
-                       "one transition, one reflow: the settle releases exactly once")
+        XCTAssertEqual(root.editorForTesting.contentFlipCountForTesting, flipsBefore + 1,
+                       "one transition, one reflow")
 
         let reached = root.chromeLayout(for: shown)
         func expectClose(_ name: String, _ a: CGRect, _ b: CGRect) {
@@ -245,13 +271,13 @@ final class SidebarSlideContractTests: XCTestCase {
         XCTAssertEqual(reached.editorRestingTop, fresh.editorRestingTop, accuracy: 1.0)
     }
 
-    // MARK: - Guaranteed release
+    // MARK: - Guaranteed start
 
-    func testDeadSnapshotterStillReleasesOnTheBackstop() throws {
+    func testDeadSnapshotterStillSlidesOnTheBackstop() throws {
         try XCTSkipIf(TestAccessibility.isReduceMotionEnabled)
         let root = makeRoot()
-        // A snapshotter that never answers: the pre-armed release must still
-        // unfreeze the width (as a covered reflow) on the backstop clock.
+        // A snapshotter that never answers: the pre-armed backstop must still
+        // run the reflow and the slide, uncovered.
         root.sidebarSnapshotterForTesting = { _ in }
         root.sidebarPaintGateForTesting = { ready in
             DispatchQueue.main.async { ready() }
@@ -260,15 +286,29 @@ final class SidebarSlideContractTests: XCTestCase {
         root.applyTransitionForTesting(.sidebar(true))
         pumpUntilSettled(root)
 
-        XCTAssertFalse(root.editorForTesting.isContentWidthFrozenForTesting,
-                       "a dead snapshotter must degrade to a covered reflow, never a stuck width")
+        XCTAssertTrue(root.isSidebarVisible,
+                      "a dead snapshotter must degrade to an uncovered slide, never a stuck toggle")
         XCTAssertFalse(root.isSidebarTransitionInFlightForTesting,
-                       "the settle must fully wind down on its backstops")
+                       "the transition must fully wind down on its backstops")
+        XCTAssertFalse(root.editorForTesting.isContentSlidingForTesting)
+    }
+
+    func testDeadPaintGateStillSlidesOnTheBackstop() throws {
+        try XCTSkipIf(TestAccessibility.isReduceMotionEnabled)
+        let root = makeRoot()
+        root.sidebarSnapshotterForTesting = { done in DispatchQueue.main.async { done(nil) } }
+        root.sidebarPaintGateForTesting = { _ in }
+
+        root.applyTransitionForTesting(.sidebar(true))
+        pumpUntilSettled(root)
+
+        XCTAssertTrue(root.isSidebarVisible)
+        XCTAssertFalse(root.isSidebarTransitionInFlightForTesting)
     }
 
     // MARK: - Rapid re-toggle
 
-    func testRapidReToggleCancelsThePendingRelease() throws {
+    func testRapidReToggleLandsTheFirstSlideAndDiscardsItsLateAnswer() throws {
         try XCTSkipIf(TestAccessibility.isReduceMotionEnabled)
         let root = makeRoot()
         var held: [(NSImage?) -> Void] = []
@@ -276,37 +316,47 @@ final class SidebarSlideContractTests: XCTestCase {
         root.sidebarPaintGateForTesting = { ready in
             DispatchQueue.main.async { ready() }
         }
-        let reflowsBefore = root.editorForTesting.reflowCountForTesting
+        let flipsBefore = root.editorForTesting.contentFlipCountForTesting
 
-        // Slide 1 (show) runs to its settle, whose snapshot we hold hostage.
+        // Slide 1 (show) has asked for its snapshot, which we hold hostage.
         root.applyTransitionForTesting(.sidebar(true))
-        pump(upTo: 2.0) { held.count == 1 }
-        XCTAssertEqual(held.count, 1, "slide 1's settle must have asked for its snapshot")
-        XCTAssertTrue(root.editorForTesting.isContentWidthFrozenForTesting,
-                      "the width stays frozen while the settle waits")
+        XCTAssertEqual(held.count, 1, "slide 1 must have asked for its snapshot")
+        XCTAssertFalse(root.isSidebarVisible, "nothing is placed while the snapshot is out")
 
-        // Slide 2 (hide) lands mid-settle: it must cancel slide 1's pending
-        // release and own the surface from here.
+        // Slide 2 (hide) lands slide 1 on its target at once and owns the
+        // surface from here.
         root.applyTransitionForTesting(.sidebar(false))
-        XCTAssertTrue(root.editorForTesting.isContentWidthFrozenForTesting,
-                      "slide 2 freezes the surface for its own motion")
+        XCTAssertTrue(root.isSidebarVisible, "the canceled show lands shown; the hide starts from there")
+        XCTAssertEqual(held.count, 2, "slide 2 asks for its own snapshot")
 
-        // The hostage answers LATE, while slide 2 is still mid-flight: the
-        // canceled settle must discard it. Releasing here would unfreeze the
-        // surface mid-slide, exactly the flicker the freeze prevents.
+        // The hostage answers LATE: the canceled gate must discard it rather
+        // than reflow into slide 2.
         held[0](nil)
-        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.05))
-        XCTAssertTrue(root.editorForTesting.isContentWidthFrozenForTesting,
-                      "a stale snapshot answer must not release the NEW slide's freeze")
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
+        XCTAssertEqual(root.editorForTesting.contentFlipCountForTesting, flipsBefore,
+                       "a stale snapshot answer must not run a reflow")
 
         pumpUntilSettled(root)
         XCTAssertFalse(root.isSidebarTransitionInFlightForTesting)
-        XCTAssertFalse(root.editorForTesting.isContentWidthFrozenForTesting)
+        XCTAssertFalse(root.editorForTesting.isContentFlipInFlightForTesting)
         XCTAssertFalse(root.isSidebarVisible)
-        // cancel released slide 1's freeze once, slide 2's settle released
-        // its own once; the stale answer released nothing.
-        XCTAssertEqual(root.editorForTesting.reflowCountForTesting, reflowsBefore + 2,
-                       "the cancel releases slide 1 once; slide 2 settles once; nothing else may release")
+        XCTAssertEqual(root.editorForTesting.contentFlipCountForTesting, flipsBefore + 1,
+                       "slide 2 reflows once, on its backstop; nothing else may")
+    }
+
+    /// A second press mid-slide reverses the slide's target, whatever
+    /// placement it has reached.
+    func testTogglingTwiceInARowEndsWhereItStarted() throws {
+        try XCTSkipIf(TestAccessibility.isReduceMotionEnabled)
+        let root = makeRoot()
+        injectFastSettle(on: root)
+
+        root.cmdToggleSidebar()
+        root.cmdToggleSidebar()
+        pumpUntilSettled(root)
+
+        XCTAssertFalse(root.isSidebarVisible, "show then hide is hidden")
+        XCTAssertNil(root.chromeLayout(for: hiddenState).libraryPanel)
     }
 
     // MARK: - The divider drag

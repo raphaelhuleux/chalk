@@ -120,17 +120,22 @@ enum ChalkMetrics {
     static let groupMinimumWidth: CGFloat = 320
 
     // Motion (docs/motion.md, Tokens).
-    /// Tab hover and dot-swap fades (spec caps at 120ms).
+    /// Tab hover and dot-swap fades (spec caps at 120ms) and the tab-switch cross-fade.
     static let motionTab: TimeInterval = 0.10
-    /// Tab close, cover fades, the tab-switch cross-fade and the underline slide.
+    /// Cover fades and the underline slide.
     static let motionFast: TimeInterval = 0.15
     /// A tab drag's drop indicator moving between zones (VS Code's 70ms).
     static let motionDropTarget: TimeInterval = 0.07
     /// Zen chrome fade, sheets.
     static let motionStandard: TimeInterval = 0.20
-    /// The one sidebar clock: the Library column, the editor content
-    /// translation and the strip's chip inset all ride this duration, ease-out.
-    static let motionSidebar: TimeInterval = 0.22
+    /// The one panel clock: the Library column, the trailing slot, the editor
+    /// content translation and the strip's chip inset all ride this duration
+    /// on `motionSlideCurve`.
+    static let motionSidebar: TimeInterval = 0.26
+    /// The curve of everything that slides: most of the travel in the first
+    /// third, then a long settle, so a slide reads as quick and still lands
+    /// softly. No overshoot (docs/motion.md: no springs near the webview).
+    static let motionSlideCurve = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
     /// The auto-hide slide and fade.
     static let motionAutoHide: TimeInterval = 0.22
 

@@ -1,4 +1,5 @@
 import { EditorView } from '@codemirror/view';
+import { revealJump } from './editor/reveal-jump';
 import { Compartment, StateEffect, Transaction } from '@codemirror/state';
 import { createEditor, type EditorActions, type Language } from './editor/setup';
 import { extractOutline, type OutlineItem } from './editor/outline';
@@ -14,7 +15,8 @@ import {
   defaultEditorConfig,
   type EditorConfig,
 } from './editor/theme';
-import { applyViewMode } from './editor/view-mode';
+import { applyViewMode, viewModeOf } from './editor/view-mode';
+import { sourceLook, sourceLookCompartment } from './editor/source-look';
 import { parseHSnips } from './editor/hsnips-parser';
 import {
   probeSnapshot,
@@ -318,6 +320,11 @@ export function mountEditor({
             markdownTypesetCompartment.reconfigure(markdownTypesetExtension(editorConfig.markdownStyle)),
           );
         }
+        if (editorConfig.sourceStyle !== previous.sourceStyle) {
+          effects.push(
+            sourceLookCompartment.reconfigure(sourceLook(editorConfig.sourceStyle, viewModeOf(view.state))),
+          );
+        }
         if (effects.length > 0) view.dispatch({ effects });
         // The host sends the DEFAULT view mode; Cmd+: sets this editor's live
         // one. Reset only when the default changed, or any push undoes Cmd+:.
@@ -438,13 +445,7 @@ export function mountEditor({
       if (!view) return;
       const doc = view.state.doc;
       const n = Math.max(1, Math.min(line, doc.lines));
-      const pos = doc.line(n).from;
-      // y:'start' puts the line at the top (a plain scrollIntoView only nudges
-      // to the nearest edge); the margin clears the translucent chrome band.
-      view.dispatch({
-        selection: { anchor: pos },
-        effects: EditorView.scrollIntoView(pos, { y: 'start', yMargin: 100 }),
-      });
+      revealJump(view, doc.line(n).from);
       view.focus();
     },
     getOutlineSnapshot(): OutlineSnapshot {
