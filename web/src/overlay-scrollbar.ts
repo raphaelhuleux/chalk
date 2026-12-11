@@ -14,6 +14,11 @@ const minThumb = 32;
 const edgeZone = 16;
 const inset = 3;
 
+/** The editor's scroller, when a captured scroll event came from it. */
+export function asEditorScroller(target: EventTarget | null): HTMLElement | null {
+  return target instanceof HTMLElement && target.classList.contains('cm-scroller') ? target : null;
+}
+
 export function attachOverlayScrollbar(root: HTMLElement): void {
   const thumb = document.createElement('div');
   thumb.className = 'chalk-scroll-thumb';
@@ -60,16 +65,20 @@ export function attachOverlayScrollbar(root: HTMLElement): void {
     }, idleMs);
   }
 
-  function adopt(target: EventTarget | null): boolean {
-    if (!(target instanceof HTMLElement) || !target.classList.contains('cm-scroller')) return false;
-    scroller = target;
-    return true;
-  }
-
+  // One placement per frame: its layout reads would otherwise follow every scroll event.
+  let queued = false;
   root.addEventListener(
     'scroll',
     (event) => {
-      if (adopt(event.target)) show();
+      const target = asEditorScroller(event.target);
+      if (!target) return;
+      scroller = target;
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(() => {
+        queued = false;
+        show();
+      });
     },
     { passive: true, capture: true },
   );
@@ -82,12 +91,8 @@ export function attachOverlayScrollbar(root: HTMLElement): void {
       const near = window.innerWidth - event.clientX <= edgeZone;
       if (near === hovering) return;
       hovering = near;
-      if (near) {
-        scroller ??= root.querySelector<HTMLElement>('.cm-scroller');
-        show();
-      } else {
-        show(); // restart the idle clock
-      }
+      if (near) scroller ??= root.querySelector<HTMLElement>('.cm-scroller');
+      show(); // leaving the edge restarts the idle clock
     },
     { passive: true },
   );

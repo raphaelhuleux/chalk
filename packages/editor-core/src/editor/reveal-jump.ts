@@ -11,6 +11,9 @@ import { Decoration, EditorView, type DecorationSet } from '@codemirror/view';
 const glidePx = 96;
 const glideMs = 220;
 const flashMs = 900;
+/** How far below the scroller's top a jump lands its line; it clears the
+ *  translucent chrome band. `MountedEditor.getReadingLine` reads past it. */
+export const revealMargin = 100;
 
 const setFlash = StateEffect.define<number | null>();
 
@@ -51,8 +54,8 @@ export function revealJump(view: EditorView, pos: number): void {
   view.dispatch({
     selection: { anchor: pos },
     // y:'start' puts the line at the top (a plain scrollIntoView only nudges
-    // to the nearest edge); the margin clears the translucent chrome band.
-    effects: [EditorView.scrollIntoView(pos, { y: 'start', yMargin: 100 }), setFlash.of(pos)],
+    // to the nearest edge).
+    effects: [EditorView.scrollIntoView(pos, { y: 'start', yMargin: revealMargin }), setFlash.of(pos)],
   });
   window.clearTimeout(flashTimers.get(view));
   flashTimers.set(

@@ -60,7 +60,8 @@ public enum MarkdownFrontMatter {
 
     /// The text between a leading `---` line and the next `---` or `...` line, or nil.
     public static func header(of source: String) -> String? {
-        let lines = source.split(separator: "\n", omittingEmptySubsequences: false)
+        // `isNewline`, not "\n": a CRLF file's "\r\n" is one Character and never equals "\n".
+        let lines = source.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
         guard lines.first?.trimmingCharacters(in: .whitespaces) == "---" else { return nil }
         guard let end = lines.dropFirst().firstIndex(where: {
             let t = $0.trimmingCharacters(in: .whitespaces)

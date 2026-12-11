@@ -87,6 +87,38 @@
         "title": "View LaTeX PDF",
         "category": "Chalk",
         "icon": "$(open-preview)"
+      },
+      {
+        "command": "chalk.markdown.compile",
+        "title": "Compile Markdown to PDF",
+        "category": "Chalk",
+        "icon": "$(debug-start)"
+      },
+      {
+        "command": "chalk.markdown.viewPdf",
+        "title": "View Markdown PDF",
+        "category": "Chalk",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "chalk.gotoHeading",
+        "title": "Go to Heading",
+        "category": "Chalk"
+      }
+    ],
+    "views": {
+      "explorer": [
+        {
+          "id": "chalk.outline",
+          "name": "Chalk Outline",
+          "when": "activeCustomEditorId == chalk.texEditor || activeCustomEditorId == chalk.markdownEditor"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "chalk.outline",
+        "contents": "No headings in this document."
       }
     ],
     "menus": {
@@ -96,12 +128,24 @@
           "when": "false"
         },
         {
+          "command": "chalk.gotoHeading",
+          "when": "activeCustomEditorId == chalk.texEditor || activeCustomEditorId == chalk.markdownEditor"
+        },
+        {
           "command": "chalk.latex.build",
           "when": "resourceExtname == .tex"
         },
         {
           "command": "chalk.latex.viewPdf",
           "when": "resourceExtname == .tex"
+        },
+        {
+          "command": "chalk.markdown.compile",
+          "when": "resourceExtname =~ /^\\.(md|qmd|markdown|mdown)$/"
+        },
+        {
+          "command": "chalk.markdown.viewPdf",
+          "when": "resourceExtname =~ /^\\.(md|qmd|markdown|mdown)$/"
         }
       ],
       "editor/title": [
@@ -113,6 +157,16 @@
         {
           "command": "chalk.latex.viewPdf",
           "when": "activeCustomEditorId == chalk.texEditor",
+          "group": "navigation@2"
+        },
+        {
+          "command": "chalk.markdown.compile",
+          "when": "activeCustomEditorId == chalk.markdownEditor",
+          "group": "navigation@1"
+        },
+        {
+          "command": "chalk.markdown.viewPdf",
+          "when": "activeCustomEditorId == chalk.markdownEditor",
           "group": "navigation@2"
         }
       ]
@@ -225,6 +279,12 @@
         "when": "(activeCustomEditorId == chalk.texEditor || activeCustomEditorId == chalk.markdownEditor) && editorAreaFocus"
       },
       {
+        "command": "chalk.gotoHeading",
+        "key": "ctrl+shift+o",
+        "mac": "cmd+shift+o",
+        "when": "(activeCustomEditorId == chalk.texEditor || activeCustomEditorId == chalk.markdownEditor) && editorAreaFocus"
+      },
+      {
         "command": "chalk.latex.build",
         "key": "ctrl+alt+b",
         "mac": "cmd+r",
@@ -235,6 +295,18 @@
         "key": "ctrl+alt+v",
         "mac": "cmd+alt+p",
         "when": "activeCustomEditorId == chalk.texEditor && editorAreaFocus"
+      },
+      {
+        "command": "chalk.markdown.compile",
+        "key": "ctrl+alt+b",
+        "mac": "cmd+r",
+        "when": "activeCustomEditorId == chalk.markdownEditor && editorAreaFocus"
+      },
+      {
+        "command": "chalk.markdown.viewPdf",
+        "key": "ctrl+alt+v",
+        "mac": "cmd+alt+p",
+        "when": "activeCustomEditorId == chalk.markdownEditor && editorAreaFocus"
       }
     ],
     "configuration": {
@@ -265,6 +337,39 @@
           ],
           "default": "preview",
           "description": "The view mode a Chalk editor opens in. Cmd+: (Ctrl+: elsewhere) cycles the current editor without changing this default."
+        },
+        "chalk.markdown.compileOnSave": {
+          "type": "boolean",
+          "default": true,
+          "description": "Compile a .md or .qmd file open in Chalk when you save it, once it was compiled this session (Cmd+R, Ctrl+Alt+B elsewhere) or while its PDF is open."
+        },
+        "chalk.markdown.compiler": {
+          "type": "string",
+          "enum": ["automatic", "quarto", "pandoc"],
+          "enumDescriptions": [
+            "Quarto when installed, pandoc otherwise.",
+            "Always Quarto: its cross-references, theorem blocks and numbering match the editor's preview.",
+            "Always pandoc, with citeproc when there is a bibliography. Quarto cross-references are not processed."
+          ],
+          "default": "automatic",
+          "description": "What compiles Markdown and Quarto files to PDF."
+        },
+        "chalk.markdown.pdfEngine": {
+          "type": "string",
+          "enum": ["xelatex", "lualatex", "pdflatex", "tectonic"],
+          "default": "xelatex",
+          "description": "The TeX engine pandoc uses when the file's YAML header names no pdf-engine. Quarto reads the header itself."
+        },
+        "chalk.markdown.defaultHeader": {
+          "type": "string",
+          "editPresentation": "multilineText",
+          "default": "format:\n  pdf:\n    number-sections: true\n    colorlinks: true\n    geometry: margin=1in",
+          "description": "YAML for a Markdown file that has no header of its own. Chalk compiles a copy with this header on top; your file is not changed. Empty turns it off."
+        },
+        "chalk.markdown.toolDirectory": {
+          "type": "string",
+          "default": "",
+          "description": "A folder searched before PATH for pandoc, quarto and the TeX engines."
         },
         "chalk.snippetHints": {
           "type": "boolean",

@@ -139,7 +139,7 @@ public final class CompileProcessRunner: @unchecked Sendable {
             succeeded: ok && !wasCancelled,
             cancelled: wasCancelled,
             log: log,
-            issues: CompileLog.issues(in: log),
+            issues: CompileLog.issues(in: log, markdown: CompileSource(fileExtension: job.source.pathExtension) != .latex),
             pdf: fresh ? job.pdf : nil
         )
     }
@@ -156,6 +156,8 @@ public final class CompileProcessRunner: @unchecked Sendable {
         env["PATH"] = locator.environmentPath
         // Keeps TeX from hard-wrapping log lines at 79 columns.
         env["max_print_line"] = "10000"
+        // Quarto colours its ERROR/WARN lines even into a pipe.
+        env["NO_COLOR"] = "1"
         process.environment = env
         process.standardInput = FileHandle.nullDevice
         let pipe = Pipe()

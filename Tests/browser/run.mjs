@@ -3333,6 +3333,156 @@ await scenario(
   );
 }
 
+// ---------------------------------------------------------------------------
+// Heading rail (docs/specs/2026-12-11-heading-rail.md): one tick per heading
+// left of the column, the current section's lit; hovering it opens the list.
+{
+  const para =
+    'The household chooses consumption and savings each period, taking prices as given and facing idiosyncratic income risk. ';
+  let RAIL_DOC = '';
+  for (let i = 1; i <= 8; i++) {
+    RAIL_DOC += `\\section{Part ${i}}\n\n` + `${para.repeat(5)}\n\n`.repeat(4);
+    if (i % 2 === 0) RAIL_DOC += `\\subsection{Detail ${i}}\n\n` + `${para.repeat(5)}\n\n`.repeat(3);
+  }
+  const RAIL_VIEW = { width: 1100, height: 800 };
+  const railState = (page) =>
+    page.evaluate(() => {
+      const rail = document.querySelector('.chalk-rail');
+      const ticks = [...rail.querySelectorAll('.chalk-rail__tick')];
+      const panel = document.querySelector('.chalk-rail-panel');
+      const r = rail.getBoundingClientRect();
+      return {
+        shown: rail.classList.contains('is-shown'),
+        ticks: ticks.length,
+        current: ticks.findIndex((t) => t.classList.contains('is-current')),
+        open: panel.classList.contains('is-open'),
+        rows: panel.querySelectorAll('.chalk-rail-panel__row').length,
+        box: { x: r.left + r.width / 2, y: r.top + r.height / 2, right: r.right },
+        contentLeft: document.querySelector('.cm-content').getBoundingClientRect().left,
+      };
+    });
+  const headingLines = (page) =>
+    page.evaluate(() =>
+      window.__chalkEditor.getOutlineSnapshot().items.filter((i) => i.kind === 'heading').map((i) => i.line));
+  const cursorLine = (page) =>
+    page.evaluate(() => {
+      const v = window.__chalkDebugView;
+      return v.state.doc.lineAt(v.state.selection.main.head).number;
+    });
+  const narrowMeasure = (page) =>
+    page.evaluate(() => document.documentElement.style.setProperty('--chalk-measure', '640px'));
+
+  await scenario(
+    browser,
+    'heading rail: one tick per heading, the current one follows the reader',
+    RAIL_DOC,
+    async (page, ok) => {
+      await narrowMeasure(page);
+      await page.waitForTimeout(300);
+      let s = await railState(page);
+      ok('the rail shows', s.shown);
+      ok('one tick per heading', s.ticks === 12, `${s.ticks}`);
+      ok('the rail sits left of the column', s.box.right < s.contentLeft, `${s.box.right} vs ${s.contentLeft}`);
+      ok('at the top the first tick is current', s.current === 0, `${s.current}`);
+
+      const lines = await headingLines(page);
+      await page.evaluate((line) => window.__chalkEditor.gotoLine(line), lines[6]);
+      await page.waitForTimeout(600);
+      s = await railState(page);
+      ok('a jump to a heading makes its tick current', s.current === 6, `${s.current}`);
+
+      await page.evaluate(() => {
+        const d = window.__chalkDebugView.scrollDOM;
+        d.scrollTop = d.scrollHeight;
+      });
+      await page.waitForTimeout(400);
+      s = await railState(page);
+      ok('scrolled to the end, the last tick is current', s.current === 11, `${s.current}`);
+    },
+    RAIL_VIEW,
+  );
+
+  await scenario(
+    browser,
+    'heading rail: hover opens the list after a beat, a row jumps',
+    RAIL_DOC,
+    async (page, ok) => {
+      await narrowMeasure(page);
+      await page.waitForTimeout(300);
+      let s = await railState(page);
+      await page.mouse.move(s.box.x, s.box.y);
+      await page.waitForTimeout(60);
+      await page.mouse.move(s.box.x + 400, s.box.y);
+      await page.waitForTimeout(300);
+      ok('a pointer passing over does not open it', !(await railState(page)).open);
+
+      await page.mouse.move(s.box.x, s.box.y);
+      await page.waitForTimeout(350);
+      s = await railState(page);
+      ok('resting on the rail opens it', s.open);
+      ok('one row per heading', s.rows === 12, `${s.rows}`);
+
+      const lines = await headingLines(page);
+      await page.locator('.chalk-rail-panel__row').nth(4).click();
+      await page.waitForTimeout(600);
+      s = await railState(page);
+      ok('a row click closes the list', !s.open);
+      ok('the caret lands on that heading', (await cursorLine(page)) === lines[4]);
+      ok('and its tick is current', s.current === 4, `${s.current}`);
+
+      await page.mouse.move(s.box.x + 400, s.box.y);
+      await page.mouse.click(s.box.x, s.box.y);
+      await page.waitForTimeout(200);
+      ok('a click opens it at once', (await railState(page)).open);
+      await page.keyboard.press('Escape');
+      await page.waitForTimeout(200);
+      ok('Escape closes it', !(await railState(page)).open);
+    },
+    RAIL_VIEW,
+  );
+
+  await scenario(
+    browser,
+    'heading rail: follows edits, the Outline panel and the margin',
+    RAIL_DOC,
+    async (page, ok) => {
+      await narrowMeasure(page);
+      await page.waitForTimeout(300);
+      await page.evaluate(() => {
+        const v = window.__chalkDebugView;
+        v.dispatch({ changes: { from: v.state.doc.length, insert: '\\section{Part 9}\n' } });
+      });
+      await page.waitForTimeout(400);
+      ok('a typed heading adds a tick', (await railState(page)).ticks === 13);
+
+      await page.evaluate(() => window.__chalkEditor.setOutlineSubscription(true));
+      await page.waitForTimeout(200);
+      ok('the Outline panel hides the rail', !(await railState(page)).shown);
+      await page.evaluate(() => window.__chalkEditor.setOutlineSubscription(false));
+      await page.waitForTimeout(200);
+      ok('closing it brings the rail back', (await railState(page)).shown);
+
+      await page.setViewportSize({ width: 600, height: 800 });
+      await page.evaluate(() => document.documentElement.style.removeProperty('--chalk-measure'));
+      await page.waitForTimeout(300);
+      ok('a margin too narrow hides the rail', !(await railState(page)).shown);
+    },
+    RAIL_VIEW,
+  );
+
+  await scenario(
+    browser,
+    'heading rail: a single heading draws no rail',
+    `\\section{Only}\n\n${para}\n`,
+    async (page, ok) => {
+      await narrowMeasure(page);
+      await page.waitForTimeout(300);
+      ok('no rail', !(await railState(page)).shown);
+    },
+    RAIL_VIEW,
+  );
+}
+
 await browser.close();
 
 const known = xfails ? ` (${xfails} known-failing)` : '';

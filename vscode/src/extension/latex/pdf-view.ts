@@ -2,7 +2,8 @@ import * as vscode from 'vscode';
 import { existsSync } from 'node:fs';
 import * as path from 'node:path';
 import { texProfile } from '../languages/tex';
-import { LW_EXTENSION_ID, isOpenInChalkTexEditor, type LatexBuilder } from './build-on-save';
+import { findTab, isPdfViewerTab, openPdf, sameUri } from '../compile/pdf-open';
+import { isOpenInChalkTexEditor, type LatexBuilder } from './build-on-save';
 
 /**
  * `chalk.latex.build` / `chalk.latex.viewPdf` and reverse SyncTeX into Chalk.
@@ -14,31 +15,12 @@ import { LW_EXTENSION_ID, isOpenInChalkTexEditor, type LatexBuilder } from './bu
  * point outside LW and stays unsupported until LW takes a URI and line.
  */
 
-/** LW's PDF viewer custom editor (its package.json `customEditors`). */
-const LW_PDF_VIEW_TYPE = 'latex-workshop-pdf-hook';
 /** How long after the PDF viewer loses focus a new text tab still counts as
  *  its reverse SyncTeX jump. */
 const REVERSE_SYNC_WINDOW_MS = 1500;
 /** LW sets the selection after `showTextDocument` resolves; wait this long
  *  for it before reading the line. */
 const SELECTION_WAIT_MS = 600;
-
-function isPdfViewerTab(tab: vscode.Tab | undefined): boolean {
-  const input = tab?.input;
-  if (input instanceof vscode.TabInputCustom) return input.viewType === LW_PDF_VIEW_TYPE;
-  // LW's panel mode (`view.pdf.viewer: tab` on older setups) is a plain webview.
-  return input instanceof vscode.TabInputWebview && input.viewType.includes('latex-workshop-pdf');
-}
-
-function findTab(match: (tab: vscode.Tab) => boolean): vscode.Tab | undefined {
-  for (const group of vscode.window.tabGroups.all) {
-    const tab = group.tabs.find(match);
-    if (tab) return tab;
-  }
-  return undefined;
-}
-
-const sameUri = (a: vscode.Uri, b: vscode.Uri): boolean => a.toString() === b.toString();
 
 function chalkTabFor(uri: vscode.Uri): vscode.Tab | undefined {
   return findTab(
@@ -53,19 +35,6 @@ function activeTexUri(): vscode.Uri | undefined {
   if (input instanceof vscode.TabInputCustom && input.viewType === texProfile.viewType) return input.uri;
   const doc = vscode.window.activeTextEditor?.document;
   return doc && doc.fileName.endsWith('.tex') ? doc.uri : undefined;
-}
-
-async function openPdf(pdf: vscode.Uri): Promise<void> {
-  if (vscode.extensions.getExtension(LW_EXTENSION_ID) === undefined) {
-    // VS Code has no PDF viewer of its own.
-    await vscode.env.openExternal(pdf);
-    return;
-  }
-  const existing = findTab((t) => isPdfViewerTab(t) && t.input instanceof vscode.TabInputCustom && sameUri(t.input.uri, pdf));
-  await vscode.commands.executeCommand('vscode.openWith', pdf, LW_PDF_VIEW_TYPE, {
-    viewColumn: existing?.group.viewColumn ?? vscode.ViewColumn.Beside,
-    preserveFocus: true,
-  });
 }
 
 async function viewPdf(builder: LatexBuilder): Promise<void> {

@@ -37,6 +37,7 @@ It comes as a native Mac app and as a VS Code extension, built on one editor eng
 
 - Opens `.tex`, `.md` and `.qmd` files in the Chalk editor.
 - Builds LaTeX with your LaTeX Workshop recipe, on save or with Cmd+R as in the Mac app (Ctrl+Alt+B on Windows and Linux); Cmd+Alt+P opens the PDF, and a click in it jumps back to the source.
+- Compiles Markdown and Quarto to PDF with Quarto or pandoc, as the Mac app does: Cmd+R compiles and opens the PDF, later saves recompile, and errors go to the Problems panel. A file without a YAML header gets a default one (the `chalk.markdown.*` settings). PDFs open in LaTeX Workshop's viewer when it is installed, otherwise in your PDF app.
 - Cmd+Alt+; switches a file between Chalk and the text editor.
 - Not yet: jumping from the source to the PDF.
 

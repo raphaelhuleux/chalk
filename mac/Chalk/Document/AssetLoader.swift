@@ -11,20 +11,39 @@ enum AssetLoader {
     /// through `evaluateJavaScript`.
     static let maxPDFPixelDimension = 3600
 
+    /// Data URLs by file, size and modification date: the editor asks again each time an image's
+    /// widget is rebuilt (scrolled back into view, caret through its source), and a changed file
+    /// misses. Thread-safe; bounded by the strings' bytes.
+    private static let cache: NSCache<NSString, NSString> = {
+        let cache = NSCache<NSString, NSString>()
+        cache.totalCostLimit = 96 * 1024 * 1024
+        return cache
+    }()
+
     static func loadDataURL(url: URL, kind: AssetKind) -> String? {
+        let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
         // Metadata gate before reading: an over-cap file never touches memory.
-        if let size = (try? url.resourceValues(forKeys: [.fileSizeKey])).flatMap(\.fileSize),
-           size > AssetResolution.maxAssetBytes {
+        if let size = values?.fileSize, size > AssetResolution.maxAssetBytes {
             return nil
         }
+        var key: NSString?
+        if let size = values?.fileSize, let modified = values?.contentModificationDate {
+            key = "\(url.path)|\(size)|\(modified.timeIntervalSinceReferenceDate)" as NSString
+        }
+        if let key, let hit = cache.object(forKey: key) { return hit as String }
+        let dataURL: String?
         switch kind {
         case .png, .jpeg:
             guard let mime = kind.mimeType,
                   let bytes = try? Data(contentsOf: url) else { return nil }
-            return AssetResolution.dataURL(mime: mime, bytes: bytes)
+            dataURL = AssetResolution.dataURL(mime: mime, bytes: bytes)
         case .pdf:
-            return rasterizedPDF(url: url)
+            dataURL = rasterizedPDF(url: url)
         }
+        if let key, let dataURL {
+            cache.setObject(dataURL as NSString, forKey: key, cost: dataURL.utf8.count)
+        }
+        return dataURL
     }
 
     /// Drawn into an explicit bitmap, not through `PDFPage.thumbnail`: that one sizes its backing

@@ -533,11 +533,10 @@ final class OutlineTreeRowView: NSTableRowView {
 /// click itself so a fold never also jumps.
 final class OutlineDisclosureView: NSView {
     static let width: CGFloat = 18
-    private static let configuration = NSImage.SymbolConfiguration(pointSize: 8, weight: .semibold)
     private static let open = NSImage(systemSymbolName: "chevron.down", accessibilityDescription: "Collapse")?
-        .withSymbolConfiguration(configuration)
+        .withSymbolConfiguration(LibraryCellView.chevronConfiguration)
     private static let closed = NSImage(systemSymbolName: "chevron.right", accessibilityDescription: "Expand")?
-        .withSymbolConfiguration(configuration)
+        .withSymbolConfiguration(LibraryCellView.chevronConfiguration)
 
     private let glyph = NSImageView()
     private var hovering = false

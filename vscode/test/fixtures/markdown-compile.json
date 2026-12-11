@@ -1,0 +1,346 @@
+{
+  "_comment": "Shared by vscode/test/unit/markdown-compile-parity.test.ts and mac/ChalkKit/Tests/ChalkKitTests/MarkdownCompileParityTests.swift. A plan case gives a file, its source, settings (compiler automatic, pdfEngine xelatex and no default header when left out) and the tools on the machine; it expects steps, the staged copy, the PDF and the number of notes, or missingTool, or unsupported. Note and hint wording differs per host and is not compared. A log case gives compiler output and expects issues. The pandoc and Quarto logs are real output (pandoc 3.8, Quarto 1.10).",
+  "plans": [
+    {
+      "name": "pandoc falls back to an available PDF engine",
+      "file": "/n/note.md",
+      "source": "",
+      "tools": ["pandoc", "pdflatex"],
+      "steps": [{ "tool": "pandoc", "args": ["note.md", "-s", "-o", "note.pdf", "--pdf-engine=pdflatex"] }],
+      "pdf": "/n/note.pdf",
+      "staged": null,
+      "noteCount": 1
+    },
+    {
+      "name": "citeproc with a bibliography",
+      "file": "/n/note.md",
+      "source": "---\nbibliography: refs.bib\n---\n[@a]\n",
+      "tools": ["pandoc", "xelatex"],
+      "steps": [{ "tool": "pandoc", "args": ["note.md", "-s", "-o", "note.pdf", "--pdf-engine=xelatex", "--citeproc"] }],
+      "pdf": "/n/note.pdf",
+      "staged": null,
+      "noteCount": 0
+    },
+    {
+      "name": "a Quarto reference is not a citation",
+      "file": "/n/note.md",
+      "source": "See @eq-budget.\n",
+      "tools": ["pandoc", "xelatex"],
+      "steps": [{ "tool": "pandoc", "args": ["note.md", "-s", "-o", "note.pdf", "--pdf-engine=xelatex"] }],
+      "pdf": "/n/note.pdf",
+      "staged": null,
+      "noteCount": 0
+    },
+    {
+      "name": "a header closed by ... counts",
+      "file": "/n/note.md",
+      "source": "---\ntitle: x\nreferences: []\n...\n# A\n",
+      "tools": ["pandoc", "xelatex"],
+      "steps": [{ "tool": "pandoc", "args": ["note.md", "-s", "-o", "note.pdf", "--pdf-engine=xelatex", "--citeproc"] }],
+      "pdf": "/n/note.pdf",
+      "staged": null,
+      "noteCount": 0
+    },
+    {
+      "name": "pandoc numbers sections from Quarto's nested key",
+      "file": "/n/note.md",
+      "source": "---\ntitle: x\nformat:\n  pdf:\n    number-sections: true\n---\n# A\n",
+      "tools": ["pandoc", "xelatex"],
+      "steps": [{ "tool": "pandoc", "args": ["note.md", "-s", "-o", "note.pdf", "--pdf-engine=xelatex", "--number-sections"] }],
+      "pdf": "/n/note.pdf",
+      "staged": null,
+      "noteCount": 0
+    },
+    {
+      "name": "number-sections outside the header does not count",
+      "file": "/n/note.md",
+      "source": "# A\nnumber-sections: true\n",
+      "tools": ["pandoc", "xelatex"],
+      "steps": [{ "tool": "pandoc", "args": ["note.md", "-s", "-o", "note.pdf", "--pdf-engine=xelatex"] }],
+      "pdf": "/n/note.pdf",
+      "staged": null,
+      "noteCount": 0
+    },
+    {
+      "name": "a CRLF header is read",
+      "file": "/n/note.md",
+      "source": "---\r\ntitle: x\r\nnumber-sections: true\r\n---\r\n# A\r\n",
+      "settings": { "compiler": "pandoc", "defaultHeader": "toc: true" },
+      "tools": ["pandoc", "xelatex"],
+      "steps": [{ "tool": "pandoc", "args": ["note.md", "-s", "-o", "note.pdf", "--pdf-engine=xelatex", "--number-sections"] }],
+      "pdf": "/n/note.pdf",
+      "staged": null,
+      "noteCount": 0
+    },
+    {
+      "name": "automatic uses Quarto for .md when installed",
+      "file": "/n/note.md",
+      "source": "# A\n",
+      "tools": ["quarto", "pandoc"],
+      "steps": [{ "tool": "quarto", "args": ["render", "note.md", "--to", "pdf"] }],
+      "pdf": "/n/note.pdf",
+      "staged": null,
+      "noteCount": 0
+    },
+    {
+      "name": "automatic uses Quarto for .qmd",
+      "file": "/n/report.qmd",
+      "source": "# A\n",
+      "tools": ["quarto"],
+      "steps": [{ "tool": "quarto", "args": ["render", "report.qmd", "--to", "pdf"] }],
+      "pdf": "/n/report.pdf",
+      "staged": null,
+      "noteCount": 0
+    },
+    {
+      "name": "the .markdown extension compiles",
+      "file": "/n/x.markdown",
+      "source": "# A\n",
+      "tools": ["quarto"],
+      "steps": [{ "tool": "quarto", "args": ["render", "x.markdown", "--to", "pdf"] }],
+      "pdf": "/n/x.pdf",
+      "staged": null,
+      "noteCount": 0
+    },
+    {
+      "name": ".qmd without Quarto falls back to pandoc with a note",
+      "file": "/n/report.qmd",
+      "source": "# A\n",
+      "tools": ["pandoc", "xelatex"],
+      "steps": [{ "tool": "pandoc", "args": ["report.qmd", "-s", "-o", "report.pdf", "--pdf-engine=xelatex"] }],
+      "pdf": "/n/report.pdf",
+      "staged": null,
+      "noteCount": 1
+    },
+    {
+      "name": "pandoc can be forced for .qmd",
+      "file": "/n/report.qmd",
+      "source": "# A\n",
+      "settings": { "compiler": "pandoc" },
+      "tools": ["quarto", "pandoc", "xelatex"],
+      "steps": [{ "tool": "pandoc", "args": ["report.qmd", "-s", "-o", "report.pdf", "--pdf-engine=xelatex"] }],
+      "pdf": "/n/report.pdf",
+      "staged": null,
+      "noteCount": 1
+    },
+    {
+      "name": "a headerless file compiles a staged copy with the default header",
+      "file": "/n/note.md",
+      "source": "# A\n",
+      "settings": { "defaultHeader": "format:\n  pdf:\n    number-sections: true" },
+      "tools": ["quarto"],
+      "steps": [{ "tool": "quarto", "args": ["render", "note.chalk-render.md", "--to", "pdf", "--output", "note.pdf"] }],
+      "pdf": "/n/note.pdf",
+      "staged": { "fileName": "note.chalk-render.md", "contents": "---\nformat:\n  pdf:\n    number-sections: true\n---\n\n# A\n" },
+      "noteCount": 1
+    },
+    {
+      "name": "the default header's numbering reaches pandoc",
+      "file": "/n/report.qmd",
+      "source": "# A\n",
+      "settings": { "compiler": "pandoc", "defaultHeader": "number-sections: true" },
+      "tools": ["pandoc", "xelatex"],
+      "steps": [{ "tool": "pandoc", "args": ["report.chalk-render.qmd", "-s", "-o", "report.pdf", "--pdf-engine=xelatex", "--number-sections"] }],
+      "pdf": "/n/report.pdf",
+      "staged": { "fileName": "report.chalk-render.qmd", "contents": "---\nnumber-sections: true\n---\n\n# A\n" },
+      "noteCount": 2
+    },
+    {
+      "name": "an already fenced default header is not fenced twice",
+      "file": "/n/note.md",
+      "source": "# A\n",
+      "settings": { "defaultHeader": "---\ntitle: x\n---" },
+      "tools": ["quarto"],
+      "steps": [{ "tool": "quarto", "args": ["render", "note.chalk-render.md", "--to", "pdf", "--output", "note.pdf"] }],
+      "pdf": "/n/note.pdf",
+      "staged": { "fileName": "note.chalk-render.md", "contents": "---\ntitle: x\n---\n\n# A\n" },
+      "noteCount": 1
+    },
+    {
+      "name": "a file with its own header is compiled as is",
+      "file": "/n/note.md",
+      "source": "---\ntitle: x\n---\n# A\n",
+      "settings": { "defaultHeader": "number-sections: true" },
+      "tools": ["quarto"],
+      "steps": [{ "tool": "quarto", "args": ["render", "note.md", "--to", "pdf"] }],
+      "pdf": "/n/note.pdf",
+      "staged": null,
+      "noteCount": 0
+    },
+    {
+      "name": "a blank default header is off",
+      "file": "/n/note.md",
+      "source": "# A\n",
+      "settings": { "defaultHeader": "  \n" },
+      "tools": ["quarto"],
+      "steps": [{ "tool": "quarto", "args": ["render", "note.md", "--to", "pdf"] }],
+      "pdf": "/n/note.pdf",
+      "staged": null,
+      "noteCount": 0
+    },
+    {
+      "name": "pandoc takes the PDF engine from the header",
+      "file": "/n/note.md",
+      "source": "---\npdf-engine: pdflatex\n---\n# A\n",
+      "settings": { "compiler": "pandoc" },
+      "tools": ["pandoc", "xelatex", "pdflatex"],
+      "steps": [{ "tool": "pandoc", "args": ["note.md", "-s", "-o", "note.pdf", "--pdf-engine=pdflatex"] }],
+      "pdf": "/n/note.pdf",
+      "staged": null,
+      "noteCount": 0
+    },
+    {
+      "name": "the default header's PDF engine counts once staged",
+      "file": "/n/note.md",
+      "source": "# A\n",
+      "settings": { "compiler": "pandoc", "defaultHeader": "pdf-engine: lualatex" },
+      "tools": ["pandoc", "xelatex", "lualatex"],
+      "steps": [{ "tool": "pandoc", "args": ["note.chalk-render.md", "-s", "-o", "note.pdf", "--pdf-engine=lualatex"] }],
+      "pdf": "/n/note.pdf",
+      "staged": { "fileName": "note.chalk-render.md", "contents": "---\npdf-engine: lualatex\n---\n\n# A\n" },
+      "noteCount": 1
+    },
+    {
+      "name": "the PDF engine setting is used when the header names none",
+      "file": "/n/note.md",
+      "source": "# A\n",
+      "settings": { "compiler": "pandoc", "pdfEngine": "lualatex" },
+      "tools": ["pandoc", "xelatex", "lualatex"],
+      "steps": [{ "tool": "pandoc", "args": ["note.md", "-s", "-o", "note.pdf", "--pdf-engine=lualatex"] }],
+      "pdf": "/n/note.pdf",
+      "staged": null,
+      "noteCount": 0
+    },
+    {
+      "name": "Quarto forced but missing",
+      "file": "/n/note.md",
+      "source": "# A\n",
+      "settings": { "compiler": "quarto" },
+      "tools": ["pandoc", "xelatex"],
+      "missingTool": "quarto"
+    },
+    {
+      "name": "no pandoc",
+      "file": "/n/note.md",
+      "source": "# A\n",
+      "tools": [],
+      "missingTool": "pandoc"
+    },
+    {
+      "name": "no TeX engine for pandoc",
+      "file": "/n/note.md",
+      "source": "# A\n",
+      "tools": ["pandoc"],
+      "missingTool": "xelatex"
+    },
+    {
+      "name": "a .txt file is not compiled",
+      "file": "/n/a.txt",
+      "source": "",
+      "tools": ["quarto", "pandoc", "xelatex"],
+      "unsupported": true
+    }
+  ],
+  "logs": [
+    {
+      "name": "file-line errors come first, without duplicates",
+      "markdown": false,
+      "log": "LaTeX Warning: Reference `fig:a' on page 1 undefined on input line 12.\n./sections/intro.tex:7: Undefined control sequence.\nl.7 \\foo\n./sections/intro.tex:7: Undefined control sequence.\n",
+      "issues": [
+        { "severity": "error", "file": "sections/intro.tex", "line": 7, "message": "Undefined control sequence." },
+        { "severity": "warning", "file": null, "line": 12, "message": "Reference `fig:a' on page 1 undefined" }
+      ]
+    },
+    {
+      "name": "a bare TeX error takes its line from l.N",
+      "markdown": false,
+      "log": "! Missing $ inserted.\n<inserted text>\n                $\nl.42 x^2\n",
+      "issues": [{ "severity": "error", "file": null, "line": 42, "message": "Missing $ inserted." }]
+    },
+    {
+      "name": "tectonic lines",
+      "markdown": false,
+      "log": "error: main.tex:3: Undefined control sequence\n",
+      "issues": [{ "severity": "error", "file": "main.tex", "line": 3, "message": "Undefined control sequence" }]
+    },
+    {
+      "name": "pandoc and Quarto lines are ignored outside Markdown",
+      "markdown": false,
+      "log": "[WARNING] Could not fetch resource a.png\nERROR: something\nWARN: else\npandoc: x\n",
+      "issues": []
+    },
+    {
+      "name": "a TeX error under pandoc has no Markdown line",
+      "markdown": true,
+      "log": "[chalk] $ pandoc undef.md -s -o undef.pdf --pdf-engine=xelatex\nError producing PDF.\n! Undefined control sequence.\nl.59 Some text \\undefinedmacro\n\n[chalk] pandoc exited with 43\n",
+      "issues": [{ "severity": "error", "file": null, "line": null, "message": "Undefined control sequence." }]
+    },
+    {
+      "name": "a LaTeX warning under pandoc has no Markdown line",
+      "markdown": true,
+      "log": "LaTeX Warning: Reference `fig:a' on page 1 undefined on input line 12.\n",
+      "issues": [{ "severity": "warning", "file": null, "line": null, "message": "Reference `fig:a' on page 1 undefined" }]
+    },
+    {
+      "name": "pandoc's YAML error names the file and line",
+      "markdown": true,
+      "log": "[chalk] $ pandoc badyaml.md -s -o badyaml.pdf --pdf-engine=xelatex\nError parsing YAML metadata at \"badyaml.md\" (line 1, column 1):\nYAML parse exception at line 3, column 0,\nwhile scanning a quoted scalar:\nfound unexpected document indicator\n[chalk] pandoc exited with 64\n",
+      "issues": [
+        {
+          "severity": "error",
+          "file": "badyaml.md",
+          "line": 1,
+          "message": "YAML parse exception at line 3, column 0, while scanning a quoted scalar: found unexpected document indicator"
+        }
+      ]
+    },
+    {
+      "name": "pandoc warnings",
+      "markdown": true,
+      "log": "[WARNING] Could not fetch resource missing.png: replacing image with description\n[WARNING] Citeproc: citation nokey not found\n",
+      "issues": [
+        { "severity": "warning", "file": null, "line": null, "message": "Could not fetch resource missing.png: replacing image with description" },
+        { "severity": "warning", "file": null, "line": null, "message": "Citeproc: citation nokey not found" }
+      ]
+    },
+    {
+      "name": "pandoc's own errors",
+      "markdown": true,
+      "log": "pandoc: note.md: withBinaryFile: does not exist (No such file or directory)\n",
+      "issues": [{ "severity": "error", "file": null, "line": null, "message": "note.md: withBinaryFile: does not exist (No such file or directory)" }]
+    },
+    {
+      "name": "Quarto's LaTeX failure gives TeX's message",
+      "markdown": true,
+      "log": "Rendering PDF\nrunning lualatex - 1\n  This is LuaHBTeX, Version 1.24.0 (TeX Live 2026) \n   restricted system commands enabled.\n  \nupdating tlmgr\n\nupdating existing packages\nERROR: \ncompilation failed- error\nUndefined control sequence.\nl.178 Some text \\undefinedmacro\n                              here.\n\n\nsee /n/undef.log for more information.\nWARN: Error encountered when rendering files",
+      "issues": [
+        { "severity": "error", "file": null, "line": null, "message": "Undefined control sequence." },
+        { "severity": "warning", "file": null, "line": null, "message": "Error encountered when rendering files" }
+      ]
+    },
+    {
+      "name": "Quarto's missing image",
+      "markdown": true,
+      "log": "Rendering PDF\nrunning lualatex - 1\n  This is LuaHBTeX, Version 1.24.0 (TeX Live 2026) \n   restricted system commands enabled.\n  \nupdating tlmgr\n\nupdating existing packages\nfinding package for missing.png\nERROR: \ncompilation failed- no matching packages\nPackage luatex.def Error: File `missing.png' not found: using draft setting.\n\nSee the luatex.def package documentation for explanation.\nType  H <return>  for immediate help.\n ...                                              \n                                                  \nl.180 ...ludegraphics[keepaspectratio]{missing.png}}\n                                                  \n\n\nsee /n/missingimg.log for more information.\nWARN: Error encountered when rendering files\n",
+      "issues": [
+        { "severity": "error", "file": null, "line": null, "message": "Package luatex.def Error: File `missing.png' not found: using draft setting." },
+        { "severity": "warning", "file": null, "line": null, "message": "Error encountered when rendering files" }
+      ]
+    },
+    {
+      "name": "Quarto's colour codes are ignored",
+      "markdown": true,
+      "log": "\u001b[91mERROR: \ncompilation failed- error\nUndefined control sequence.\nl.178 Some text \\undefinedmacro\n\n\u001b[33mWARN: Error encountered when rendering files\u001b[39m\n",
+      "issues": [
+        { "severity": "error", "file": null, "line": null, "message": "Undefined control sequence." },
+        { "severity": "warning", "file": null, "line": null, "message": "Error encountered when rendering files" }
+      ]
+    },
+    {
+      "name": "Quarto's YAML error",
+      "markdown": true,
+      "log": "ERROR: YAMLException: unexpected end of the stream within a double quoted scalar (4:1)\n\n 1 | \n 2 | title: \"x\n 3 | author: [a\n 4 | \n-----^\n",
+      "issues": [{ "severity": "error", "file": null, "line": null, "message": "YAMLException: unexpected end of the stream within a double quoted scalar (4:1)" }]
+    }
+  ]
+}

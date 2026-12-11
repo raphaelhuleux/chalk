@@ -38,7 +38,7 @@ How a panel that resizes the text column moves (the Library, the trailing slot).
 What building it taught:
 
 - The wait before the motion is latency on a key press: measured 30 to 65 ms. The gate's backstops are short there (`WebPaintGate.Timing.beforeMotion`: 0.08 s for the snapshot, 0.12 s for the paint); past them the slide runs uncovered rather than late.
-- The offset between the two layouts cannot come from frames alone: the page centres its column inside the scroller, whose width depends on a scrollbar only the page knows about. A 5 pt error doubles every line for the length of the fade, so the page is asked (before the reflow and right after it); the frame arithmetic is the fallback.
+- The offset between the two layouts cannot come from frames alone: the page centres its column by its own CSS, and a palette can narrow it with a rule only the page knows about. A 5 pt error doubles every line for the length of the fade, so the page is asked (before the reflow and right after it); the frame arithmetic is the fallback.
 - A closing panel keeps its frame until its slide ends and parks afterwards. AppKit stops drawing the text of a view whose frame has left the window, so a panel parked up front slid out empty.
 - The band's cut-out for the trailing slot covers the slot's whole open rect while it slides (`outlinePanelFrame`); following the frame painted the band over a panel still on screen.
 - `chalkSlide` without an explicit start read the presentation layer, which had not yet seen a transform written in the same turn: the Library popped in at its place instead of sliding. A slide that has a known start passes it.
@@ -58,7 +58,7 @@ The notes below predate the covered flip; the freeze and the post-slide settle t
 Implemented 2026-08-24 (C1); what building it taught:
 
 - The settle is `WebPaintGate` (mac/Chalk/App/WebPaintGate.swift). "Release armed before any async step" became TWO clocks funneling into two idempotent steps: a snapshot backstop (0.25 s) that runs the covered reflow without the bitmap, and a paint backstop (0.6 s) that fades a cover whose in-page rAF gate never answers. One armed release was not enough — the snapshot and the paint stall independently.
-- "Target posted at slide START" needs two mechanisms, one per direction. Show: the snap's own layout pass emits the divider post, so the slide code tags that pass with the duration (`pendingStripSlideDuration`) rather than posting itself. Hide: the display mode only changes in the completion, so the slide start posts the TARGET inset (0) explicitly and the completion's layout pass dedupes to silence.
+- "Target posted at slide START" needs two mechanisms, one per direction. Show: the snap's own layout pass emits the divider post, so the slide code runs that pass with the duration (`applyBandLayout(stripInsetOver:)`) rather than posting itself. Hide: the display mode only changes in the completion, so the slide start posts the TARGET inset (0) explicitly and the completion's layout pass dedupes to silence.
 - A canceled slide's animation completion still fires (finished=false), and it used to run the settle into the NEXT slide — unfreezing mid-motion, the exact flicker the freeze prevents. The cancel bumps a slide epoch; a completion from a stale epoch does nothing. The contract test fires the canceled settle's held snapshot mid-new-slide to pin this.
 - The strip applies the payload clock only to the slide's one big jump (>40 pt); the dense small deltas of a live divider drag stay instant, and an untagged post (bind replay) is instant too — a replayed inset is state restoration, not motion.
 
@@ -150,6 +150,10 @@ Outline, Quick Open and SyncTeX jumps (`revealJump` in editor-core, both hosts).
 ### Editor scroll thumb (Mac)
 
 WebKit's scrollbar is off in the native shell: it took its width out of the scroller, so it shifted the centred column and jumped across the page in every panel slide. `web/src/overlay-scrollbar.ts` draws a thumb over the text that fades in on scroll or when the pointer is at the trailing edge and out 0.9 s later.
+
+### Heading rail (Mac)
+
+`web/src/heading-rail.ts` ([spec](specs/2026-12-11-heading-rail.md)). The rail fades between 0.45 and full opacity over 120 ms as the pointer nears it. The list opens after a 150 ms rest on the rail and fades in over 120 ms; it closes 200 ms after the pointer leaves, so the move from rail to list never drops it. A row's jump is "Jump to a line". Reduce Motion: no fades.
 
 ### Library folders
 

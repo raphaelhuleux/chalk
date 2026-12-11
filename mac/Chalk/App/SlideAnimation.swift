@@ -40,3 +40,23 @@ extension CALayer {
         transform = CATransform3DIdentity
     }
 }
+
+extension CALayer {
+    /// The shake of a refused rename (the Library's field and the tab's).
+    func chalkShake() {
+        let shake = CAKeyframeAnimation(keyPath: "transform.translation.x")
+        shake.values = [0, -5, 5, -3, 3, 0]
+        shake.duration = ChalkMetrics.motionFast * 2
+        add(shake, forKey: "chalk.shake")
+    }
+}
+
+extension CATransaction {
+    /// Layer geometry written from a layout pass: no implicit animation.
+    static func chalkWithoutActions(_ body: () -> Void) {
+        begin()
+        setDisableActions(true)
+        body()
+        commit()
+    }
+}

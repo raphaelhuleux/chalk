@@ -5,9 +5,11 @@ extension NSView {
     /// view by default) that reports enter and exit while the window is key.
     /// Every hover-styled view does this in `updateTrackingAreas`.
     func chalkReplaceTrackingArea(_ stored: inout NSTrackingArea?, rect: NSRect? = nil,
+                                  extra: NSTrackingArea.Options = [],
                                   userInfo: [AnyHashable: Any]? = nil) {
         if let stored { removeTrackingArea(stored) }
         var options: NSTrackingArea.Options = [.mouseEnteredAndExited, .activeInKeyWindow]
+        options.formUnion(extra)
         if rect == nil { options.insert(.inVisibleRect) }
         let area = NSTrackingArea(rect: rect ?? bounds, options: options, owner: self, userInfo: userInfo)
         addTrackingArea(area)

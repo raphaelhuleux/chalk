@@ -37,6 +37,15 @@ final class ProvenanceStoreTests: XCTestCase {
         XCTAssertNil(store.load(path: "/a.md"))
     }
 
+    func testAWriteIsHeldUntilTheDelayOrAFlush() {
+        let record = AiMarkRecord(path: "/a.md", text: "body", marks: [mark])
+        store.save(record)
+        XCTAssertEqual(store.load(path: "/a.md"), record)
+        XCTAssertTrue(files.isEmpty, "a typing burst must not write once per push")
+        store.flush()
+        XCTAssertEqual(files.count, 1)
+    }
+
     func testLoadSeesAWriteStillQueued() {
         let record = AiMarkRecord(path: "/a.md", text: "body", marks: [mark])
         store.save(record)

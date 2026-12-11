@@ -30,6 +30,16 @@ const vscode = acquireVsCodeApi();
 // needs the same nonce to pass the CSP.
 const scriptNonce = (document.currentScript as HTMLScriptElement | null)?.nonce || undefined;
 
+/** Extension-host glue outside the HostPort protocol, by type: reverse
+ *  SyncTeX (latex/pdf-view.ts) and the Chalk Outline (outline/outline-view.ts).
+ *  The port drops these so mount.ts never warns about them. The host sends
+ *  glue only after `ready`, so `editor` is mounted by then. */
+const glue = new Map<string, (data: Record<string, unknown>) => void>([
+  ['goto-line', (d) => typeof d.line === 'number' && editor.gotoLine(d.line)],
+  ['outline-subscribe', (d) => editor.setOutlineSubscription(d.on === true)],
+  ['outline-request', () => vscode.postMessage({ type: 'outline', ...editor.getOutlineSnapshot() })],
+]);
+
 const port: HostPort = {
   send: (msg) => vscode.postMessage(msg),
   onMessage: (handler) => {
@@ -37,7 +47,7 @@ const port: HostPort = {
       // Request-channel replies are not HostPort messages; letting them
       // through would trip mount.ts's malformed-message warning.
       const data = e.data as { type?: unknown };
-      if (data && typeof data.type === 'string' && (requests.isReply(data.type) || data.type === 'goto-line')) return;
+      if (data && typeof data.type === 'string' && (requests.isReply(data.type) || glue.has(data.type))) return;
       handler(e.data as HostToEditorMessage);
     };
     window.addEventListener('message', listener);
@@ -87,13 +97,13 @@ const editor = mountEditor({
   resolveAsset,
   workspaceAccess,
   loadMermaid: mermaidSrc ? scriptMermaidLoader(mermaidSrc, scriptNonce) : undefined,
+  // Flows only while the host has sent `outline-subscribe {on: true}`.
+  onOutline: (snapshot) => vscode.postMessage({ type: 'outline', ...snapshot }),
 });
 
-// Reverse SyncTeX lands here (latex/pdf-view.ts): VS Code glue, outside
-// the HostPort protocol, so the port listener above drops it.
 window.addEventListener('message', (e: MessageEvent) => {
-  const data = e.data as { type?: unknown; line?: unknown };
-  if (data?.type === 'goto-line' && typeof data.line === 'number') editor.gotoLine(data.line);
+  const data = e.data as Record<string, unknown> | null;
+  if (data && typeof data.type === 'string') glue.get(data.type)?.(data);
 });
 
 // Liveness signal for WebviewWatchdog. Started only after a successful mount:

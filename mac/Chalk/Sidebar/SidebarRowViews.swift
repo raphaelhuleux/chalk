@@ -77,12 +77,7 @@ final class LibraryOutlineView: NSOutlineView {
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if let hoverTrackingArea { removeTrackingArea(hoverTrackingArea) }
-        let area = NSTrackingArea(
-            rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect],
-            owner: self, userInfo: nil)
-        addTrackingArea(area)
-        hoverTrackingArea = area
+        chalkReplaceTrackingArea(&hoverTrackingArea, extra: .mouseMoved)
         refreshHover()
     }
 

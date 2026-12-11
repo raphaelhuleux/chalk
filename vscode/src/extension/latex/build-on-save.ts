@@ -1,9 +1,10 @@
 import * as vscode from 'vscode';
-import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { WALK_SKIP_DIRS } from '../asset-resolver';
+import { LW_EXTENSION_ID } from '../compile/pdf-open';
+import { runStep } from '../compile/run-step';
 import { texProfile } from '../languages/tex';
 import { BuildQueue } from './build-queue';
 import {
@@ -20,7 +21,6 @@ import {
   resolveOutDir,
   resolveWorkingDir,
   shouldBuildOnSave,
-  type BuildStep,
   type LwRecipe,
   type LwTool,
   type PlaceholderContext,
@@ -38,7 +38,6 @@ import {
  * refreshes as usual.
  */
 
-export const LW_EXTENSION_ID = 'James-Yu.latex-workshop';
 /** LW's `hasLaTeXLangId`: documents LW's own build treats as LaTeX. */
 const LW_LATEX_LANG_IDS = new Set(['latex', 'context', 'latex-expl3', 'pweave', 'jlweave', 'rsweave', 'doctex']);
 const WALK_MAX_DEPTH = 8;
@@ -46,7 +45,6 @@ const WALK_MAX_TEX = 200;
 /** Without a workspace folder, roots are searched this many folders above
  *  the saved file (a chapter usually sits one level under its root). */
 const LOOSE_FILE_WALK_UP = 2;
-const STEP_TIMEOUT_MS = 10 * 60 * 1000;
 
 export function isOpenInChalkTexEditor(uri: vscode.Uri): boolean {
   const key = uri.toString();
@@ -92,32 +90,6 @@ function readOrNull(p: string): string | null {
   } catch {
     return null;
   }
-}
-
-function runStep(step: BuildStep, cwd: string, channel: vscode.OutputChannel): Promise<number> {
-  return new Promise((resolve) => {
-    channel.appendLine(`[chalk] $ ${step.command} ${step.args.join(' ')}  (cwd: ${cwd})`);
-    const child = spawn(step.command, step.args, {
-      cwd,
-      // max_print_line mirrors LW: keeps latexmk from hard-wrapping log lines.
-      env: { ...process.env, ...step.env, max_print_line: '10000' },
-    });
-    const timer = setTimeout(() => {
-      channel.appendLine(`[chalk] ${step.name} timed out after ${STEP_TIMEOUT_MS / 60000} min — killing.`);
-      child.kill();
-    }, STEP_TIMEOUT_MS);
-    child.stdout.on('data', (d: Buffer) => channel.append(d.toString()));
-    child.stderr.on('data', (d: Buffer) => channel.append(d.toString()));
-    child.on('error', (e) => {
-      clearTimeout(timer);
-      channel.appendLine(`[chalk] failed to spawn ${step.command}: ${e.message}`);
-      resolve(-1);
-    });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      resolve(code ?? -1);
-    });
-  });
 }
 
 /** Root resolution, the per-root build queue and output paths, shared by
@@ -318,7 +290,7 @@ export class LatexBuilder implements vscode.Disposable {
     const spinner = vscode.window.setStatusBarMessage(`$(sync~spin) Chalk: building ${path.basename(root)}…`);
     try {
       for (const step of resolved.steps) {
-        const code = await runStep(step, cwd, channel);
+        const code = await runStep({ ...step, cwd, log: (text) => channel.append(text) });
         if (code !== 0) {
           channel.appendLine(`[chalk] ${step.name} exited with ${code} — build stopped.`);
           void vscode.window.setStatusBarMessage('$(error) Chalk: LaTeX build failed (see Chalk LaTeX log)', 8000);

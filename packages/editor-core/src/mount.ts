@@ -1,5 +1,5 @@
 import { EditorView } from '@codemirror/view';
-import { revealJump } from './editor/reveal-jump';
+import { revealJump, revealMargin } from './editor/reveal-jump';
 import { Compartment, StateEffect, Transaction } from '@codemirror/state';
 import { createEditor, type EditorActions, type Language } from './editor/setup';
 import { extractOutline, type OutlineItem } from './editor/outline';
@@ -106,12 +106,14 @@ export interface MountedEditor {
   /** Turn the debounced outline push on or off. Off installs no listener,
    *  so keystrokes pay nothing. */
   setOutlineSubscription(on: boolean): void;
-  /** Selected text, ranges joined by newline ('' when collapsed). Read from
-   *  state, not the DOM, so it covers lines outside the rendered viewport. */
-  getSelectionText(): string;
-  /** Replace the selection with `insert` as one undoable transaction (the
-   *  native host's cut, bypassing WebKit's clipboard). */
-  replaceSelection(insert: string): void;
+  /** The outline alone, without the snapshot's word count: cheap enough to
+   *  read every scrolled frame. The same array until the outline changes;
+   *  `[]` before `init`. */
+  getOutline(): readonly OutlineItem[];
+  /** The 1-based line the reader is on: the one a little below the top of
+   *  the readable area, or the last line once scrolled to the end, so a
+   *  short last section can be current. 1 before `init`. */
+  getReadingLine(): number;
   /** Clear the AI marks in the selection, or all of them with no selection. */
   acceptAiMarks(): void;
   /** Drop the AI text in the selection (or all of it) and restore what it
@@ -460,17 +462,20 @@ export function mountEditor({
       // opened over an idle doc would show no headings until a keystroke.
       if (on) scheduleOutlinePush();
     },
-    getSelectionText(): string {
-      if (!view) return '';
-      const { state } = view;
-      return state.selection.ranges
-        .filter((r) => !r.empty)
-        .map((r) => state.sliceDoc(r.from, r.to))
-        .join('\n');
+    getOutline(): readonly OutlineItem[] {
+      return view ? extractOutline(view.state, currentLanguage) : [];
     },
-    replaceSelection(insert: string): void {
-      if (!view) return;
-      view.dispatch(view.state.replaceSelection(insert));
+    getReadingLine(): number {
+      if (!view) return 1;
+      const scroller = view.scrollDOM;
+      const doc = view.state.doc;
+      const range = scroller.scrollHeight - scroller.clientHeight;
+      if (range > 1 && scroller.scrollTop >= range - 1) return doc.lines;
+      // Height 0 is the first line under the content's top padding (the
+      // chrome band's reserve), so scrollTop is the line just under the band.
+      // Past revealMargin, so a heading a jump just landed counts as read.
+      const block = view.lineBlockAtHeight(scroller.scrollTop + revealMargin + 20);
+      return doc.lineAt(block.from).number;
     },
     acceptAiMarks(): void {
       if (view) acceptAiMarks(view);

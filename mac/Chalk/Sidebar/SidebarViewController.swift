@@ -894,11 +894,10 @@ final class SidebarViewController: NSViewController {
         guard height > 0 else { return }
         // Long enough to read as a dissolve, short enough to keep the list dense.
         let fade = min(ChalkMetrics.footerPillHeight, height / 4)
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        listFade.frame = scrollView.bounds
-        listFade.locations = [0, NSNumber(value: Double((height - fade) / height)), 1]
-        CATransaction.commit()
+        CATransaction.chalkWithoutActions {
+            listFade.frame = scrollView.bounds
+            listFade.locations = [0, NSNumber(value: Double((height - fade) / height)), 1]
+        }
     }
 
     /// Re-apply `treeTopClearance()`. Half-point tolerance: a fractional value

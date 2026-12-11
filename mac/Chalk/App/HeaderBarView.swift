@@ -317,15 +317,14 @@ final class ChromeFadeView: ThemedView {
 
     override func layout() {
         super.layout()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        gradient.frame = bounds
         let solid = bounds.height > 0 ? min(1, max(0, solidHeight / bounds.height)) : 0
         let ramp = Self.rampAlphas.indices.map { i in
             NSNumber(value: Double(solid + (1 - solid) * CGFloat(i) / CGFloat(Self.rampAlphas.count - 1)))
         }
-        gradient.locations = [0] + ramp
-        CATransaction.commit()
+        CATransaction.chalkWithoutActions {
+            gradient.frame = bounds
+            gradient.locations = [0] + ramp
+        }
     }
 
     override func refreshColors() {

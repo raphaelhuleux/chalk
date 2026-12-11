@@ -104,12 +104,8 @@ final class HeaderTabStrip: ThemedView {
     /// The tabs in this row's newest model.
     var tabCount: Int { latestItems.count }
     var currentItems: [TabItem] { latestItems }
-    /// The newest model this row was asked to show. The close-fade completion
-    /// in `update(_:)` must rebuild from this, never from the `items` it
-    /// captured, or a second update inside the fade would be reverted (closed
-    /// tab resurrected, new tab hidden). Set on every update, parked ones
-    /// included, so the replay that ends a drag or a press rebuilds from the
-    /// newest model.
+    /// The newest model this row was asked to show. Set on every update, parked ones included,
+    /// so the replay that ends a drag, a press or a rename rebuilds from the newest model.
     private var latestItems: [TabItem] = []
     private var isOverflowShown = false
     /// The chevron's width: zero while collapsed, `ChalkMetrics.overflowButtonWidth` while shown.
@@ -118,16 +114,16 @@ final class HeaderTabStrip: ThemedView {
     /// (docs/issues/2026-11-16-tab-row-regressions.md).
     private var overflowWidth: NSLayoutConstraint!
 
-    /// Chip drag-reorder in flight: the id being dragged, and any `update(_:)`
-    /// snapshots that arrived mid-drag (a rebuild would destroy the dragged
-    /// item), parked until the session ends.
+    /// The id being dragged while a chip drag-reorder is in flight.
     private var draggingID: UUID?
     /// The live drag is over something outside this row (another row, the editor), so the row
     /// shows no reorder feedback and the drop is the coordinator's.
     private var dragIsExternal = false
     /// Escape ended the drag; the rest of the gesture is ignored.
     private var dragIsCancelled = false
-    private var pendingItems: [TabItem]?
+    /// An `update(_:)` arrived mid-drag, mid-press or mid-rename and was parked: a rebuild would
+    /// destroy the name that owes the action. `replayParkedUpdate` runs it when the gesture ends.
+    private var hasParkedUpdate = false
     /// Where a tab dragged in from another row would land.
     private let insertionMarker = FlippedView()
     /// The dragged item's position in the row when the lift began, so the end
@@ -258,7 +254,7 @@ final class HeaderTabStrip: ThemedView {
         super.themeDidChange()
         guard draggingID == nil, pressedTabID == nil else { return }
         guard editingTabID == nil else {
-            pendingItems = latestItems // repaint in the new theme when the field closes
+            hasParkedUpdate = true // repaint in the new theme when the field closes
             return
         }
         rebuild(latestItems)
@@ -274,11 +270,8 @@ final class HeaderTabStrip: ThemedView {
         // `latestItems`, so a burst of parked updates must leave the newest
         // one here, not the last one that got through.
         latestItems = items
-        // Updates arriving mid-drag or mid-press are parked and replayed
-        // when the gesture ends (a rebuild would destroy the item that owes
-        // the action).
         guard draggingID == nil, pressedTabID == nil, editingTabID == nil else {
-            pendingItems = items
+            hasParkedUpdate = true
             return
         }
         // Every row change rebuilds at once, a close included: the frames are final in the
@@ -288,8 +281,14 @@ final class HeaderTabStrip: ThemedView {
         rebuild(items)
     }
 
+    private func replayParkedUpdate() {
+        guard hasParkedUpdate, draggingID == nil, pressedTabID == nil, editingTabID == nil else { return }
+        hasParkedUpdate = false
+        update(latestItems)
+    }
+
     #if DEBUG
-    /// The tab ids currently rendered, in row order (for the stale close-fade tests).
+    /// The tab ids currently rendered, in row order.
     var renderedTabIDsForTesting: [UUID] {
         names.map(\.itemID)
     }
@@ -578,21 +577,20 @@ final class HeaderTabStrip: ThemedView {
     private func updateFade() {
         let width = scroll.bounds.width
         guard width > 0 else { return }
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        fadeMask.frame = scroll.bounds
-        let fraction = min(16 / width, 0.5)
-        let offset = scroll.contentView.bounds.origin.x
-        let showLeading = offset > 1
-        let showTrailing = offset + width < content.frame.width - 1
-        fadeMask.colors = [
-            (showLeading ? NSColor.clear : NSColor.white).cgColor,
-            NSColor.white.cgColor,
-            NSColor.white.cgColor,
-            (showTrailing ? NSColor.clear : NSColor.white).cgColor,
-        ]
-        fadeMask.locations = [0, NSNumber(value: Double(fraction)), NSNumber(value: Double(1 - fraction)), 1]
-        CATransaction.commit()
+        CATransaction.chalkWithoutActions {
+            fadeMask.frame = scroll.bounds
+            let fraction = min(16 / width, 0.5)
+            let offset = scroll.contentView.bounds.origin.x
+            let showLeading = offset > 1
+            let showTrailing = offset + width < content.frame.width - 1
+            fadeMask.colors = [
+                (showLeading ? NSColor.clear : NSColor.white).cgColor,
+                NSColor.white.cgColor,
+                NSColor.white.cgColor,
+                (showTrailing ? NSColor.clear : NSColor.white).cgColor,
+            ]
+            fadeMask.locations = [0, NSNumber(value: Double(fraction)), NSNumber(value: Double(1 - fraction)), 1]
+        }
     }
 
     // MARK: - Press and drag-reorder
@@ -601,7 +599,7 @@ final class HeaderTabStrip: ThemedView {
     // the session is live, the dimmed source item is walked through the stack
     // as the pointer crosses neighbour midpoints (pure feedback); the model
     // commit is `onMove` at drop, whose resulting update() lands in
-    // `pendingItems` and is replayed when the session ends. A lift that ends
+    // `hasParkedUpdate` and is replayed when the session ends. A lift that ends
     // in the slot it started from is a click.
 
     /// Press lifecycle, reported by HeaderTabName's mouse overrides.
@@ -620,12 +618,7 @@ final class HeaderTabStrip: ThemedView {
         // the item before its own action fired. A drag lifting out of the
         // press lands here too; its own end-of-session replay owns the
         // rebuild, hence the draggingID check.
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.pendingItems != nil, self.draggingID == nil,
-                  self.pressedTabID == nil, self.editingTabID == nil else { return }
-            self.pendingItems = nil
-            self.update(self.latestItems)
-        }
+        DispatchQueue.main.async { [weak self] in self?.replayParkedUpdate() }
     }
 
     // MARK: - Inline rename
@@ -663,10 +656,7 @@ final class HeaderTabStrip: ThemedView {
     fileprivate func renameDidEnd(returnsFocus: Bool) {
         editingTabID = nil
         invalidateIntrinsicContentSize()
-        if pendingItems != nil, draggingID == nil, pressedTabID == nil {
-            pendingItems = nil
-            update(latestItems)
-        }
+        replayParkedUpdate()
         onRenameEnded?(returnsFocus)
     }
 
@@ -740,9 +730,8 @@ final class HeaderTabStrip: ThemedView {
         if !taken, !cancelled, let endIndex, endIndex != startIndex {
             onMove?(id, endIndex)
         }
-        if pendingItems != nil {
-            pendingItems = nil
-            update(latestItems) // committed drop: rebuild in the new model order
+        if hasParkedUpdate {
+            replayParkedUpdate() // committed drop: rebuild in the new model order
         } else {
             rebuild(items) // cancelled: undo any live reorder feedback
         }
@@ -1263,7 +1252,7 @@ private final class HeaderTabName: FlippedView, NSTextFieldDelegate {
             } else if strip?.commitRename(itemID, text) == true {
                 closeField(showing: text, returnsFocus: true)
             } else {
-                shake()
+                layer?.chalkShake()
             }
         default:
             return false
@@ -1302,14 +1291,6 @@ private final class HeaderTabName: FlippedView, NSTextFieldDelegate {
         strip?.renameDidEnd(returnsFocus: returnsFocus)
     }
 
-    /// The sidebar's refusal shake (`SidebarViewController.shakeRenameField`).
-    private func shake() {
-        guard let layer else { return }
-        let shake = CAKeyframeAnimation(keyPath: "transform.translation.x")
-        shake.values = [0, -5, 5, -3, 3, 0]
-        shake.duration = ChalkMetrics.motionFast * 2
-        layer.add(shake, forKey: "shake")
-    }
 
     #if DEBUG
     var renameFieldForTesting: NSTextField? { field }

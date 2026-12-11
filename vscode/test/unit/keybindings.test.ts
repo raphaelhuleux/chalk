@@ -63,7 +63,10 @@ const LEFT_TO_WORKBENCH: Record<string, string> = {
 
 /** Workbench defaults our own (non-claim) bindings may shadow in a focused
  *  Chalk editor, by macOS chord and command. */
-const SHADOWED_ON_PURPOSE: Record<string, string> = {};
+const SHADOWED_ON_PURPOSE: Record<string, string> = {
+  'shift+cmd+o workbench.action.gotoSymbol':
+    'Go to Symbol finds nothing in a custom editor; chalk.gotoHeading stands in for it',
+};
 
 // --- Chords: CodeMirror spelling to VS Code spelling ---------------------------
 
@@ -315,6 +318,8 @@ describe('contributed keybindings', () => {
     const macOf = (command: string) => own.find((b) => b.command === command)?.mac;
     expect(macOf('chalk.latex.build')).toBe('cmd+r');
     expect(macOf('chalk.latex.viewPdf')).toBe('cmd+alt+p');
+    expect(macOf('chalk.markdown.compile')).toBe('cmd+r');
+    expect(macOf('chalk.markdown.viewPdf')).toBe('cmd+alt+p');
   });
 
   it('registers the claim command and hides it from the Command Palette', () => {

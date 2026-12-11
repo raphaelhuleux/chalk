@@ -1,10 +1,12 @@
 import * as vscode from 'vscode';
 import { ChalkEditorProvider } from './chalk-editor-provider';
 import { diagnoseThemeResolution } from './theme-reader';
+import { MarkdownBuilder, installMarkdownCommands } from './compile/markdown-builder';
 import { LatexBuilder } from './latex/build-on-save';
 import { installLatexCommands } from './latex/pdf-view';
 import { texProfile } from './languages/tex';
 import { markdownProfile } from './languages/markdown';
+import { OutlineHub } from './outline/outline-view';
 
 export function activate(context: vscode.ExtensionContext): void {
   const diagChannel = vscode.window.createOutputChannel('Chalk');
@@ -17,8 +19,12 @@ export function activate(context: vscode.ExtensionContext): void {
     supportsMultipleEditorsPerDocument: false,
   };
 
-  const texProvider = new ChalkEditorProvider(context, texProfile, diagChannel);
+  // One outline for both languages: the tree follows whichever Chalk editor
+  // is active.
+  const outline = new OutlineHub();
+  const texProvider = new ChalkEditorProvider(context, texProfile, diagChannel, outline);
   const latexBuilder = new LatexBuilder(diagChannel);
+  const markdownBuilder = new MarkdownBuilder();
 
   context.subscriptions.push(
     vscode.window.registerCustomEditorProvider(
@@ -28,7 +34,7 @@ export function activate(context: vscode.ExtensionContext): void {
     ),
     vscode.window.registerCustomEditorProvider(
       markdownProfile.viewType,
-      new ChalkEditorProvider(context, markdownProfile, diagChannel),
+      new ChalkEditorProvider(context, markdownProfile, diagChannel, outline),
       editorOptions,
     ),
     vscode.commands.registerCommand('chalk.diagnoseTheme', async () => {
@@ -52,6 +58,9 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('chalk.editorHandledKey', () => {}),
     latexBuilder,
     installLatexCommands(latexBuilder, (uri, line) => texProvider.revealLine(uri, line)),
+    markdownBuilder,
+    installMarkdownCommands(markdownBuilder),
+    outline,
     diagChannel,
   );
 }

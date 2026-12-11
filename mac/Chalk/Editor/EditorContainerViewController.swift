@@ -528,19 +528,29 @@ final class EditorContainerViewController: NSViewController {
             slide(false, {})
             return
         }
-        prepareContentFlip()
-        let gate = WebPaintGate(
-            snapshotter: seams.snapshotter,
-            paintGate: seams.paintGate,
-            makeCover: { [weak self] image in self?.beginContentFlip(bitmap: image, of: seams.bitmapSource) },
+        slotFlipGate = makeContentFlipGate(
+            seams,
             reflow: { [weak self] in
                 settle()
                 self?.holdContentFlip()
             },
-            reveal: { _, done in slide(true, done) },
+            reveal: { _, done in slide(true, done) })
+        slotFlipGate?.begin()
+    }
+
+    /// The gate of a covered flip of the content (docs/motion.md "The covered flip"): `reflow`
+    /// runs once under a bitmap of the old pixels, `reveal` once the page has painted. The
+    /// caller stores the gate, then begins it.
+    func makeContentFlipGate(_ seams: WebPaintSeams, reflow: @escaping () -> Void,
+                             reveal: @escaping WebPaintGate.Reveal) -> WebPaintGate {
+        prepareContentFlip()
+        return WebPaintGate(
+            snapshotter: seams.snapshotter,
+            paintGate: seams.paintGate,
+            makeCover: { [weak self] image in self?.beginContentFlip(bitmap: image, of: seams.bitmapSource) },
+            reflow: reflow,
+            reveal: reveal,
             timing: .beforeMotion)
-        slotFlipGate = gate
-        gate.begin()
     }
 
     /// Land a slot slide in flight on its final state, at once: its end, and what a newer change
@@ -567,9 +577,10 @@ final class EditorContainerViewController: NSViewController {
     /// pages' paint gate. With several groups, every pane: one bitmap of the pane area, released
     /// once all have painted, so an unfocused pane never shows bare background under the cover.
     /// nil when no surface is on screen.
-    func webPaintSeams() -> (snapshotter: WebPaintGate.Snapshotter,
-                             paintGate: WebPaintGate.PaintGate,
-                             bitmapSource: NSView)? {
+    typealias WebPaintSeams = (snapshotter: WebPaintGate.Snapshotter,
+                               paintGate: WebPaintGate.PaintGate,
+                               bitmapSource: NSView?)
+    func webPaintSeams() -> WebPaintSeams? {
         guard let surface = activeSurface, surface.view.window != nil else { return nil }
         let others = otherShownSurfaces.filter { $0.view.window != nil }
         guard !others.isEmpty else {
@@ -624,16 +635,20 @@ final class EditorContainerViewController: NSViewController {
             self.onOutlinePanelLayoutChanged?()
         }
         if animated, view.window != nil {
-            NSAnimationContext.runAnimationGroup({ context in
-                context.duration = ChalkMetrics.motionSidebar
-                context.timingFunction = ChalkMetrics.motionSlideCurve
-                context.allowsImplicitAnimation = true
-                self.view.layoutSubtreeIfNeeded()
-            }, completionHandler: finish)
+            animateSlotLayout(completion: finish)
         } else {
             view.layoutSubtreeIfNeeded()
             finish()
         }
+    }
+
+    private func animateSlotLayout(completion: @escaping () -> Void) {
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = ChalkMetrics.motionSidebar
+            context.timingFunction = ChalkMetrics.motionSlideCurve
+            context.allowsImplicitAnimation = true
+            self.view.layoutSubtreeIfNeeded()
+        }, completionHandler: completion)
     }
 
     /// Un-hide what the slot now holds. A panel leaving stays up until `settleSlotViews`.
@@ -778,11 +793,8 @@ final class EditorContainerViewController: NSViewController {
             self.updateOutlinePanelMode()
         }
         slotFlipPlacement = release
-        prepareContentFlip()
-        let gate = WebPaintGate(
-            snapshotter: seams.snapshotter,
-            paintGate: seams.paintGate,
-            makeCover: { [weak self] image in self?.beginContentFlip(bitmap: image, of: seams.bitmapSource) },
+        slotFlipGate = makeContentFlipGate(
+            seams,
             reflow: { [weak self] in
                 guard let self, epoch == self.slotFlipEpoch else { return }
                 self.contentTrailingToPanel?.isActive = false
@@ -795,20 +807,13 @@ final class EditorContainerViewController: NSViewController {
                 self.slotFlipPlacement = nil
                 release()
                 self.runContentFlip(over: ChalkMetrics.motionSidebar)
-                NSAnimationContext.runAnimationGroup({ context in
-                    context.duration = ChalkMetrics.motionSidebar
-                    context.timingFunction = ChalkMetrics.motionSlideCurve
-                    context.allowsImplicitAnimation = true
-                    self.view.layoutSubtreeIfNeeded()
-                }, completionHandler: { [weak self] in
+                self.animateSlotLayout { [weak self] in
                     done()
                     guard let self, epoch == self.slotFlipEpoch else { return }
                     self.landSlotTransition()
-                })
-            },
-            timing: .beforeMotion)
-        slotFlipGate = gate
-        gate.begin()
+                }
+            })
+        slotFlipGate?.begin()
     }
 
     /// Fill the panel from the active tab before the first push lands.
@@ -985,8 +990,8 @@ final class EditorContainerViewController: NSViewController {
 
     /// Step three, on the caller's clock: the content glides home while the cover fades.
     func runContentFlip(over duration: TimeInterval) {
-        // The frames' arithmetic misses what only the page knows (its scrollbar's width); a few
-        // points of error would show as a doubled line while the two layouts cross.
+        // The frames' arithmetic misses what only the page knows (a palette's own column
+        // rule); a few points of error would show as a doubled line while the two layouts cross.
         if flipOldTextX != nil, let old = flipMeasuredOldX, let new = flipMeasuredNewX {
             applyFlipOffset(old - new)
         }
@@ -1018,7 +1023,6 @@ final class EditorContainerViewController: NSViewController {
     /// Contract probes (SidebarSlideContractTests).
     var isContentFlipInFlightForTesting: Bool { flipOldTextX != nil }
     var contentFlipOffsetForTesting: CGFloat { flipOffset }
-    var hasContentFlipCoverForTesting: Bool { flipCover != nil }
     /// Whether the content is drawn away from its frame (held, or sliding home).
     var isContentSlidingForTesting: Bool { contentView.layer?.animation(forKey: CALayer.chalkSlideKey) != nil }
     /// How many flips have reflowed the content: one per transition.
@@ -1030,24 +1034,20 @@ final class EditorContainerViewController: NSViewController {
     var activeSurface: EditorSurface? { activeTab?.surface }
 
     #if DEBUG
-    /// Downcasts to the web surface: these readers are implementation evidence, not part of the
-    /// `EditorSurface` seam.
-    /// The active web surface, for the debug script's page-side actions.
-    var activeWebSurfaceForDebug: WebEditorSurface? { activeWebSurfaceForTesting }
-    private var activeWebSurfaceForTesting: WebEditorSurface? {
-        activeTab?.surface as? WebEditorSurface
-    }
+    /// The active web surface, for the debug script's page-side actions and the readers below:
+    /// implementation evidence, not part of the `EditorSurface` seam.
+    var activeWebSurfaceForDebug: WebEditorSurface? { activeTab?.surface as? WebEditorSurface }
     /// The theme the active surface will show. Nil when no tab is open.
     var activeSurfaceDesiredDarkForTesting: Bool? {
-        activeWebSurfaceForTesting?.desiredDarkForTesting
+        activeWebSurfaceForDebug?.desiredDarkForTesting
     }
     /// How many appearance pushes the active surface has taken.
     var activeSurfaceAppearancePushCountForTesting: Int {
-        activeWebSurfaceForTesting?.appearancePushCountForTesting ?? 0
+        activeWebSurfaceForDebug?.appearancePushCountForTesting ?? 0
     }
     /// The heading palette the active surface was last handed.
     var activeSurfaceHeadingColorsForTesting: HeadingColors? {
-        activeWebSurfaceForTesting?.headingColorsForTesting
+        activeWebSurfaceForDebug?.headingColorsForTesting
     }
     private var lastTracedLayout = ""
     #endif
@@ -1868,6 +1868,7 @@ final class EditorContainerViewController: NSViewController {
     }
 
     private func tab(id: UUID) -> Tab? { tabs.first { $0.id == id } }
+    private func tab(for controller: DocumentController) -> Tab? { tabs.first { $0.controller === controller } }
 
     /// Tab strip callbacks.
     func activate(id: UUID) {
@@ -1883,7 +1884,7 @@ final class EditorContainerViewController: NSViewController {
     }
 
     func closeTab(id: UUID) {
-        if let tab = tabs.first(where: { $0.id == id }) { close(tab) }
+        if let tab = tab(id: id) { close(tab) }
     }
 
     private func performClose(_ tab: Tab) {
@@ -2049,8 +2050,6 @@ extension EditorContainerViewController {
     var otherShownSurfaces: [EditorSurface] {
         groups.filter { $0 !== activeGroup }.compactMap { $0.activeTab?.surface }
     }
-    /// Every pane, for a cover's bitmap of what is on screen.
-    var paneHostView: NSView { contentView }
     /// Each group's id and pane frame in `view`'s coordinates, leading first, for the strips the
     /// host aligns over them.
     var groupFrames: [(id: UUID, frame: CGRect)] {
@@ -2235,19 +2234,20 @@ extension EditorContainerViewController {
         }
         tab.controller.save { [weak self] ok in
             guard let self, ok else { return }
-            self.compiler.compile(file) { [weak self] _ in
-                guard let self, self.isPDFPanelShowing else { return }
-                self.refreshPDFPanel()
-            }
+            self.compileAndRefreshPDF(file)
             if showingPDF { self.showTrailingPanel(.pdf, animated: true) }
         }
     }
 
     /// Cmd+S landed on disk: compile when the policy says so (`CompileController.compilesOnSave`).
     fileprivate func compileAfterExplicitSave(of controller: DocumentController) {
-        guard let tab = tabs.first(where: { $0.controller === controller }), let url = tab.url,
+        guard let tab = tab(for: controller), let url = tab.url,
               compiler.compilesOnSave(url, pdfPanelShowing: isPDFPanelShowing && activeTab === tab),
               !CompileController.isSandboxed else { return }
+        compileAndRefreshPDF(url)
+    }
+
+    private func compileAndRefreshPDF(_ url: URL) {
         compiler.compile(url) { [weak self] _ in
             guard let self, self.isPDFPanelShowing else { return }
             self.refreshPDFPanel()
@@ -2301,7 +2301,7 @@ extension EditorContainerViewController {
 
 extension EditorContainerViewController: DocumentControllerDelegate {
     func documentController(_ controller: DocumentController, didChangeDirty isDirty: Bool) {
-        guard let tab = tabs.first(where: { $0.controller === controller }) else { return }
+        guard let tab = tab(for: controller) else { return }
         tab.isDirty = isDirty
         // Editing commits the tab (no longer a preview).
         if isDirty { tab.isCommitted = true }
@@ -2322,7 +2322,7 @@ extension EditorContainerViewController: DocumentControllerDelegate {
     /// A save wrote real changes (never fired for no-op saves, so a resign-active `saveAll` leaves
     /// untouched previews alone). Commit the tab so a sidebar click no longer replaces it.
     func documentControllerDidSave(_ controller: DocumentController) {
-        guard let tab = tabs.first(where: { $0.controller === controller }), !tab.isCommitted else { return }
+        guard let tab = tab(for: controller), !tab.isCommitted else { return }
         tab.isCommitted = true
         refreshTabBar()
     }
@@ -2330,7 +2330,7 @@ extension EditorContainerViewController: DocumentControllerDelegate {
     /// A deliberate Cmd+S, even with nothing to write, commits a browsed tab. Drafts are committed
     /// when the save panel binds them.
     func documentControllerDidRequestExplicitSave(_ controller: DocumentController) {
-        guard let tab = tabs.first(where: { $0.controller === controller }),
+        guard let tab = tab(for: controller),
               tab.url != nil, !tab.isCommitted else { return }
         tab.isCommitted = true
         refreshTabBar()
@@ -2366,7 +2366,7 @@ extension EditorContainerViewController: DocumentControllerDelegate {
     }
 
     func documentController(_ controller: DocumentController, didFailToOpen url: URL) {
-        guard let tab = tabs.first(where: { $0.controller === controller }) else { return }
+        guard let tab = tab(for: controller) else { return }
         #if DEBUG
         openFailuresForTesting.append(url)
         #endif
@@ -2378,7 +2378,7 @@ extension EditorContainerViewController: DocumentControllerDelegate {
     /// the tab. Without a window (tests) the proposal is recorded and nothing is presented.
     func documentController(_ controller: DocumentController,
                             needsSaveDestination completion: @escaping (Bool) -> Void) {
-        guard let tab = tabs.first(where: { $0.controller === controller }), tab.url == nil else {
+        guard let tab = tab(for: controller), tab.url == nil else {
             completion(false)
             return
         }
@@ -2456,24 +2456,17 @@ final class ColumnResizeGrip: FlippedView {
     private var cursorTimer: Timer?
     private let hoverLine = CALayer()
 
-    #if DEBUG
-    var isHoverLineVisibleForTesting: Bool { hoverLine.opacity > 0 }
-    #endif
-
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: .resizeLeftRight)
     }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if let trackingArea { removeTrackingArea(trackingArea) }
-        let area = NSTrackingArea(rect: .zero,
-                                  options: [.mouseEnteredAndExited, .mouseMoved, .cursorUpdate,
-                                            .activeInKeyWindow, .inVisibleRect],
-                                  owner: self, userInfo: nil)
-        addTrackingArea(area)
-        trackingArea = area
+        chalkReplaceTrackingArea(&trackingArea, extra: [.mouseMoved, .cursorUpdate])
     }
+
+    // The run loop retains the timer, and a grip removed under the pointer gets no mouseExited.
+    deinit { cursorTimer?.invalidate() }
 
     override func layout() {
         super.layout()

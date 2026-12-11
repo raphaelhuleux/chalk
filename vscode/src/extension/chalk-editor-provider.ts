@@ -14,6 +14,7 @@ import { readThemeColors } from './theme-reader';
 import { getMarkdownHeadingColors } from './markdown-heading-colors';
 import { userHsnipsDirs } from './hsnips-paths';
 import type { LanguageProfile } from './languages/types';
+import type { OutlineHub } from './outline/outline-view';
 
 /**
  * Schemes the webview may ask the host to open; `open-external` is untrusted
@@ -29,6 +30,7 @@ export class ChalkEditorProvider implements vscode.CustomTextEditorProvider {
     private readonly context: vscode.ExtensionContext,
     private readonly profile: LanguageProfile,
     private readonly diagChannel: vscode.OutputChannel,
+    private readonly outline: OutlineHub,
   ) {}
 
   /** Move the caret of `uri`'s Chalk editor to `line` (1-based). Transport
@@ -205,6 +207,7 @@ export class ChalkEditorProvider implements vscode.CustomTextEditorProvider {
         case 'ready': {
           webviewReady = true;
           this.readyPanels.set(docKey, webviewPanel);
+          this.outline.attach(webviewPanel);
           webviewPanel.webview.postMessage({
             type: 'init',
             text: document.getText(),
@@ -216,6 +219,10 @@ export class ChalkEditorProvider implements vscode.CustomTextEditorProvider {
           postHsnips();
           return;
         }
+        // Chalk Outline feed (outline/outline-view.ts), glue like `heartbeat`.
+        case 'outline':
+          this.outline.receive(webviewPanel, msg);
+          return;
         case 'edit': {
           if (typeof msg.text !== 'string') return;
           void edits.push(msg.text);
@@ -307,6 +314,7 @@ export class ChalkEditorProvider implements vscode.CustomTextEditorProvider {
     // keeps a hidden webview live, so changeSub already posted every change.
     const viewStateSub = webviewPanel.onDidChangeViewState(() => {
       watchdog.markVisibilityChange();
+      this.outline.viewStateChanged();
     });
 
     const themeSub = vscode.window.onDidChangeActiveColorTheme(() => {
@@ -378,6 +386,7 @@ export class ChalkEditorProvider implements vscode.CustomTextEditorProvider {
       // An edit still in flight may want to resync; the webview is gone.
       webviewReady = false;
       if (this.readyPanels.get(docKey) === webviewPanel) this.readyPanels.delete(docKey);
+      this.outline.detach(webviewPanel);
       clearInterval(watchdogTimer);
       messageSub.dispose();
       changeSub.dispose();

@@ -7,7 +7,8 @@
  * Editor → host:  port.send(msg)  →  webkit.messageHandlers.chalkHost.postMessage
  * Host → editor:  Swift evaluates window.__chalkHost.receive(msg)  →  onMessage
  */
-import { attachOverlayScrollbar } from './overlay-scrollbar';
+import { asEditorScroller, attachOverlayScrollbar } from './overlay-scrollbar';
+import { attachHeadingRail, type HeadingRail } from './heading-rail';
 import {
   createRequestChannel,
   mountEditor,
@@ -46,17 +47,8 @@ interface ChalkHostBridge {
   renderTikzReply(id: number, result: TikzResult | null): void;
 }
 
-/**
- * Bridge the native side calls into (clipboard, outline, focus). WebKit's
- * `execCommand('copy')` from `evaluateJavaScript` doesn't reach the pasteboard
- * on Mac Catalyst (no user activation), so Swift reads the selection here and
- * writes `UIPasteboard.general` itself.
- */
+/** Bridge the native side calls into (outline, focus, AI marks). */
 interface ChalkEditorBridge {
-  /** Text of the current selection (empty if collapsed). */
-  copySelection(): string;
-  /** Selection text; also deletes the selection (history-tracked). */
-  cutSelection(): string;
   /** Outline, cursor line and prose counts for the native outline palette
    *  (pull-on-open). `{items: [], cursorLine: 1}` before `init` lands. */
   getOutlineSnapshot(): OutlineSnapshot;
@@ -66,7 +58,7 @@ interface ChalkEditorBridge {
    *  `becomeFirstResponder` would leave keystrokes on `document.body`. */
   focus(): void;
   /** Turn the debounced `{type: 'outline', items, cursorLine}` push on or
-   *  off (transport-internal, like `scroll`). */
+   *  off (transport-internal, like `scroll`). On also hides the heading rail. */
   setOutlineSubscription(on: boolean): void;
   /** Clear the AI marks in the selection, or all of them with none. */
   acceptAiMarks(): void;
@@ -101,10 +93,13 @@ function postToHost(message: unknown): void {
 // --- HostPort over the bridge -------------------------------------------------
 
 let inbound: InboundHandler | null = null;
+// Set in boot(); edits and host pushes are the rail's cue to re-read headings.
+let rail: HeadingRail | null = null;
 
 const port: HostPort = {
   send(msg: EditorToHostMessage): void {
     postToHost(msg);
+    if (msg.type === 'edit') rail?.scheduleAfterEdit();
   },
   onMessage(handler: InboundHandler): () => void {
     inbound = handler;
@@ -129,6 +124,8 @@ const { resolveAsset, workspaceAccess, renderTikz } = requestHooks(requests);
 window.__chalkHost = {
   receive(msg: HostToEditorMessage): void {
     inbound?.(msg);
+    // Any push can move the headings or the column: text, font size, view mode.
+    rail?.scheduleAfterEdit();
   },
   resolveAssetReply(id: number, url: string | null): void {
     requests.settle(id, url);
@@ -217,8 +214,8 @@ function attachScrollReporter(root: HTMLElement): void {
   root.addEventListener(
     'scroll',
     (event) => {
-      const target = event.target;
-      if (!(target instanceof HTMLElement) || !target.classList.contains('cm-scroller')) return;
+      const target = asEditorScroller(event.target);
+      if (!target) return;
       // Read here, not in the frame callback, which a busy page can delay past the window.
       wheel ||= performance.now() - lastWheel < wheelWindowMs;
       if (queued) return;
@@ -265,18 +262,19 @@ function boot(): void {
   // consumer each scrolled frame would cost an IPC post for nothing.
   if (window.__chalkWantsScrollTelemetry) attachScrollReporter(root);
   attachOverlayScrollbar(root);
+  const headingRail = attachHeadingRail(root, editor);
+  rail = headingRail;
 
   window.__chalkEditor = {
-    copySelection: () => editor.getSelectionText(),
-    cutSelection: () => {
-      const text = editor.getSelectionText();
-      if (text) editor.replaceSelection('');
-      return text;
-    },
     getOutlineSnapshot: () => editor.getOutlineSnapshot(),
     gotoLine: (line: number) => editor.gotoLine(line),
     focus: () => editor.focus(),
-    setOutlineSubscription: (on: boolean) => editor.setOutlineSubscription(on),
+    // Swift subscribes exactly while its Outline panel shows this tab
+    // (EditorContainerViewController.seed), and the rail would repeat that list.
+    setOutlineSubscription: (on: boolean) => {
+      editor.setOutlineSubscription(on);
+      headingRail.setSuppressed(on);
+    },
     acceptAiMarks: () => editor.acceptAiMarks(),
     rejectAiMarks: () => editor.rejectAiMarks(),
   };

@@ -19,13 +19,17 @@ anything UIKit-free lives in ChalkKit, and the shell's spec chrome tokens are
   (`resolve-asset` and `render-tikz` request/reply, `scroll` telemetry, `outline` pushes for the
   persistent panel, `ai-marks` pushes for `ProvenanceStore`, `command`
   save/toggle-outline/toggle-outline-panel/accept-ai-marks/reject-ai-marks) and the
-  `window.__chalkEditor` bridge (clipboard, outline access, and
+  `window.__chalkEditor` bridge (outline access, focus, and
   `setOutlineSubscription`, which turns the `outline` pushes on and off),
   mirrored in [WebEditorSurface.swift](mac/Chalk/Editor/WebEditorSurface.swift).
   - Native transport: `WKScriptMessageHandler` / `evaluateJavaScript`
     ([web/src/native-host.ts](web/src/native-host.ts) ↔ [mac/Chalk/Editor/WebEditorSurface.swift](mac/Chalk/Editor/WebEditorSurface.swift)).
     Swift `Codable` mirrors: [mac/ChalkKit/Sources/ChalkKit/HostProtocol.swift](mac/ChalkKit/Sources/ChalkKit/HostProtocol.swift).
   - VS Code transport: webview postMessage ([vscode/src/webview-entry.ts](vscode/src/webview-entry.ts)).
+    Its glue outside HostPort: `goto-line`, and `outline-subscribe` /
+    `outline-request` / `outline`, which feed the Chalk Outline view and Go to
+    Heading ([vscode/src/extension/outline/](vscode/src/extension/outline/)), since VS Code's own
+    Outline never serves a custom editor.
 - **`EditorSurface`** ([mac/Chalk/Editor/EditorSurface.swift](mac/Chalk/Editor/EditorSurface.swift)):
   the native shell's swap seam so a TextKit 2 surface could one day replace
   the webview without touching tabs/documents.

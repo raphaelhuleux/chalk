@@ -77,8 +77,6 @@ final class PDFPanelViewController: NSViewController {
     private static let maxIssueRows = 5
 
     #if DEBUG
-    var statusTextForTesting: String { statusLabel.stringValue }
-    var issueCountForTesting: Int { issues.count }
     /// The very top of the document. `goToFirstPage` stops short of the title in a fresh slot.
     func scrollToTopForTesting() {
         guard let doc = pdfView.documentView else { return }

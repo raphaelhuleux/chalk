@@ -57,9 +57,6 @@ final class RootSplitViewController: NSViewController {
     /// post a divider the chips are not at yet (before the motion) or have
     /// already left (mid-hide).
     private var isSidebarSliding = false
-    /// Tags the band layout pass that starts a show's motion, so the chips'
-    /// inset rides the slide's clock instead of snapping.
-    private var pendingStripSlideDuration: TimeInterval?
 
     // The tab name row. Hosted here, not in either column, so nothing moves
     // when the sidebar opens.
@@ -549,7 +546,9 @@ final class RootSplitViewController: NSViewController {
     /// The band's one layout pass: measure the divider off the live columns,
     /// ask `BandLayout` for the numbers, write them. Every trigger goes through
     /// here so no two triggers write disagreeing subsets of the same picture.
-    private func applyBandLayout(measured: BandInputs? = nil) {
+    /// `stripInsetOver` is the pass that starts a show's motion: it posts the chips' inset
+    /// through the slide guard, on the slide's clock.
+    private func applyBandLayout(measured: BandInputs? = nil, stripInsetOver slideDuration: TimeInterval? = nil) {
         let measured = measured ?? measuredBandInputs()
         let layout = BandLayout.resolve(
             fullscreen: isMacFullscreen, zen: isZen,
@@ -569,8 +568,8 @@ final class RootSplitViewController: NSViewController {
         // (`libraryIsNeverPaintedOver`). Mid-slide the chips are already on
         // their way to the slide's target; a pass here must not snap them
         // back to the still-tiled divider.
-        if !isSidebarSliding {
-            headerBar.setStripLeadingInset(layout.chipLeadingInset, animatedOver: pendingStripSlideDuration)
+        if !isSidebarSliding || slideDuration != nil {
+            headerBar.setStripLeadingInset(layout.chipLeadingInset, animatedOver: slideDuration)
         }
         headerBar.setLibraryHole(measured.libraryColumn.map { libraryHole(upTo: $0) })
         headerBar.setOutlineHole(outlineHole())
@@ -1274,14 +1273,9 @@ final class RootSplitViewController: NSViewController {
             return
         }
         beginSidebarSlide(show: show)
-        editor.prepareContentFlip()
         let epoch = sidebarSlideEpoch
-        let gate = WebPaintGate(
-            snapshotter: seams.snapshotter,
-            paintGate: seams.paintGate,
-            makeCover: { [weak self] image in
-                self?.editor.beginContentFlip(bitmap: image, of: seams.bitmapSource)
-            },
+        sidebarSlideSettle = editor.makeContentFlipGate(
+            seams,
             reflow: { [weak self] in
                 guard let self, epoch == self.sidebarSlideEpoch else { return }
                 self.placeForSidebarSlide(show: show)
@@ -1289,10 +1283,8 @@ final class RootSplitViewController: NSViewController {
             reveal: { [weak self] _, done in
                 guard let self, epoch == self.sidebarSlideEpoch else { return done() }
                 self.runSidebarSlide(show: show, done: done)
-            },
-            timing: .beforeMotion)
-        sidebarSlideSettle = gate
-        gate.begin()
+            })
+        sidebarSlideSettle?.begin()
     }
 
     /// The slide's target while one is in flight: what a cancel lands on.
@@ -1340,10 +1332,8 @@ final class RootSplitViewController: NSViewController {
         // The chips ride the column's clock to the inset the final layout
         // asks for; the slide guard has kept every pass since the start from
         // posting it.
-        isSidebarSliding = false
-        pendingStripSlideDuration = duration
         if show {
-            applyBandLayout()
+            applyBandLayout(stripInsetOver: duration)
         } else {
             // The column is still tiled for its slide out, so the pass would
             // measure the old divider: ask for the inset of a band with none.
@@ -1353,8 +1343,6 @@ final class RootSplitViewController: NSViewController {
                 lastRealBandHeight: lastRealBandHeight, dividerX: 0, metrics: bandMetrics).chipLeadingInset
             headerBar.setStripLeadingInset(target, animatedOver: duration)
         }
-        pendingStripSlideDuration = nil
-        isSidebarSliding = true
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak self] in
             done()
@@ -1803,7 +1791,7 @@ final class RootSplitViewController: NSViewController {
     /// DEBUG by the transition's injected test doubles (no bitmap source
     /// then). nil when there is nothing to mask.
     private func coverSeams(for transition: CoveredTransition)
-        -> (snapshotter: WebPaintGate.Snapshotter, paintGate: WebPaintGate.PaintGate, bitmapSource: NSView?)? {
+        -> EditorContainerViewController.WebPaintSeams? {
         #if DEBUG
         let injected: (WebPaintGate.Snapshotter?, WebPaintGate.PaintGate?)
         switch transition {
@@ -1816,7 +1804,7 @@ final class RootSplitViewController: NSViewController {
                     nil)
         }
         #endif
-        return editor.webPaintSeams().map { ($0.snapshotter, $0.paintGate, $0.bitmapSource) }
+        return editor.webPaintSeams()
     }
 
     /// The opaque shield a covered transition installs over the editor: the
@@ -1954,7 +1942,6 @@ extension RootSplitViewController {
     var bandTrailingHoleForTesting: CGRect? {
         headerBar.paintTrailingHoleForTesting.map { view.convert($0, from: headerBar) }
     }
-    func setOutlinePanelForTesting(_ visible: Bool) { editor.setOutlinePanelVisible(visible, animated: false) }
     /// The trailing slot as the matrix names it.
     var trailingPanelStateForTesting: UIState.OutlineState {
         switch (editor.isShowing(.outline), editor.isPDFPanelShowing) {

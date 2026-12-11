@@ -24,8 +24,4 @@ public enum ChromeScrim {
     public static func components(dark isDark: Bool) -> Components {
         isDark ? dark : light
     }
-
-    /// Matches the palette's own reveal so the strip and the editor dim on one
-    /// clock.
-    public static let fadeDuration: Double = 0.16
 }

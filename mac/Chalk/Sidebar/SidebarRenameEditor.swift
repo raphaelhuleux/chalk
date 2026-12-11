@@ -57,10 +57,7 @@ extension SidebarViewController {
         guard let node = renamingNode, let row = rowForRename(node),
               let rowView = outlineView.rowView(atRow: row, makeIfNecessary: false),
               let layer = rowView.layer else { return }
-        let shake = CAKeyframeAnimation(keyPath: "transform.translation.x")
-        shake.values = [0, -5, 5, -3, 3, 0]
-        shake.duration = ChalkMetrics.motionFast * 2
-        layer.add(shake, forKey: "chalk.rename.reject")
+        layer.chalkShake()
     }
 
     private func rowForRename(_ node: FileNode) -> Int? {

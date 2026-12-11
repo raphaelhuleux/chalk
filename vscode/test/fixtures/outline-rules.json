@@ -1,0 +1,49 @@
+{
+  "comment": "Outline row rules shared by the VS Code Chalk Outline (src/extension/outline/outline-model.ts, outline-rules-parity.test.ts) and the Mac app (ChalkKit OutlineItem.badge, OutlinePalettePolicy, OutlineFolding; OutlineRulesParityTests.swift). badges: one per item, null for none. current: [cursorLine, expected index] pairs.",
+  "cases": [
+    {
+      "name": "markdown headings with repeated titles",
+      "items": [
+        { "kind": "heading", "level": 1, "title": "Notes", "line": 1 },
+        { "kind": "heading", "level": 2, "title": "Setup", "line": 4 },
+        { "kind": "heading", "level": 3, "title": "Notes", "line": 9 },
+        { "kind": "heading", "level": 2, "title": "Setup", "line": 12 },
+        { "kind": "heading", "level": 1, "title": "Notes", "line": 20 }
+      ],
+      "badges": [null, null, null, null, null],
+      "indents": [0, 1, 2, 1, 0],
+      "keys": ["heading|1|Notes#0", "heading|2|Setup#0", "heading|3|Notes#0", "heading|2|Setup#1", "heading|1|Notes#1"],
+      "current": [[1, 0], [8, 1], [9, 2], [19, 3], [99, 4]]
+    },
+    {
+      "name": "tex sections count from the shallowest level; callouts and figures sit one step under their heading",
+      "items": [
+        { "kind": "heading", "level": 3, "title": "Intro", "line": 3 },
+        { "kind": "callout", "level": 0, "title": "Pythagoras", "line": 5, "calloutType": "theorem", "number": 1 },
+        { "kind": "heading", "level": 4, "title": "Setup", "line": 10 },
+        { "kind": "figure", "level": 0, "title": "", "line": 12, "number": 2 },
+        { "kind": "callout", "level": 0, "title": "", "line": 18, "calloutType": "proof" },
+        { "kind": "heading", "level": 3, "title": "Model", "line": 25 }
+      ],
+      "badges": [null, "Theorem 1", null, "Fig. 2", "Proof", null],
+      "indents": [0, 1, 1, 2, 2, 0],
+      "keys": ["heading|3|Intro#0", "callout|0|Pythagoras#0", "heading|4|Setup#0", "figure|0|#0", "callout|0|#0", "heading|3|Model#0"],
+      "current": [[1, 0], [6, 1], [17, 3], [25, 5]]
+    },
+    {
+      "name": "items before the first heading, untitled items and slides",
+      "items": [
+        { "kind": "figure", "level": 0, "title": "Logo", "line": 1 },
+        { "kind": "frame", "level": 0, "title": "Title", "line": 3, "number": 1 },
+        { "kind": "frame", "level": 0, "title": "", "line": 9 },
+        { "kind": "heading", "level": 2, "title": "Part", "line": 15 },
+        { "kind": "callout", "level": 0, "title": "", "line": 17 },
+        { "kind": "callout", "level": 0, "title": "", "line": 19, "calloutType": "lemma", "number": 1 }
+      ],
+      "badges": ["Fig.", "Slide 1", "Slide", null, null, "Lemma 1"],
+      "indents": [0, 0, 0, 0, 1, 1],
+      "keys": ["figure|0|Logo#0", "frame|0|Title#0", "frame|0|#0", "heading|2|Part#0", "callout|0|#0", "callout|0|#1"],
+      "current": [[2, 0], [3, 1], [16, 3], [40, 5]]
+    }
+  ]
+}

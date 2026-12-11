@@ -345,7 +345,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// `CHALK_DEBUG_PALETTE=quick-open|outline|outline-panel|settings|settings-shortcuts` and
     /// `CHALK_DEBUG_SCRIPT=<seconds>:<action>,...` (actions: new-tab, close-tab, next-tab,
     /// toggle-sidebar, toggle-outline-panel, toggle-pdf-panel, toggle-folder, goto:<line>, resize:<w>x<h>, quick-open, zen, normal, dark, light, fullscreen,
-    /// open:<path>, scroll:<px>, theme:<ink|atom|catppuccin|latex|things|code>, settings, snap:<png path>, js:<script>),
+    /// open:<path>, scroll:<px>, theme:<ink|atom|catppuccin|latex|things|code>, settings, settings-light, settings-dark,
+    /// snap:<png path>, js:<script>),
     /// which drives the shell on a clock so a window recording (`scripts/screenshots/winrec.swift`)
     /// can catch a flicker no screenshot shows.
     private func applyDebugLaunchEnvironment() {
@@ -359,78 +360,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak controller] in
                     guard let root = controller?.root else { return }
                     DebugTrace.log("script \(parts[1])")
-                    if parts[1].hasPrefix("open:") {
-                        root.openExternalDocument(URL(fileURLWithPath: String(parts[1].dropFirst(5))))
-                        return
-                    }
-                    if parts[1].hasPrefix("snap:") {
-                        // The whole window frame (titlebar, toolbar, chrome) rendered in-process, so a
-                        // full-screen window on another Space can still be inspected. WebKit's remote
-                        // layer renders blank here; the chrome is what this is for.
-                        // Every visible window, as <path>-<index>.png; the editor window is 0.
-                        let base = String(parts[1].dropFirst(5))
-                        for (index, window) in NSApp.windows.filter(\.isVisible).enumerated() {
-                            guard let frame = window.contentView?.superview,
-                                  let rep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { continue }
-                            frame.cacheDisplay(in: frame.bounds, to: rep)
-                            try? rep.representation(using: .png, properties: [:])?
-                                .write(to: URL(fileURLWithPath: "\(base)-\(index).png"))
-                        }
-                        return
-                    }
-                    if parts[1].hasPrefix("goto:"), let line = Int(parts[1].dropFirst(5)) {
-                        root.editor.revealLine(line)
-                        return
-                    }
-                    if parts[1].hasPrefix("resize:"), let window = root.view.window {
-                        let size = parts[1].dropFirst(7).split(separator: "x").compactMap { Double($0) }
-                        guard size.count == 2 else { return }
-                        var frame = window.frame
-                        frame.origin.y += frame.height - size[1]
-                        frame.size = NSSize(width: size[0], height: size[1])
-                        window.setFrame(frame, display: true, animate: true)
-                        return
-                    }
-                    if parts[1].hasPrefix("js:") {
-                        root.editor.activeWebSurfaceForDebug?.evaluateForDebug(String(parts[1].dropFirst(3)))
-                        return
-                    }
-                    if parts[1].hasPrefix("scroll:"), let px = Int(parts[1].dropFirst(7)) {
-                        // The editor's own scroller, so the scroll telemetry (chrome auto-hide) sees it.
-                        root.editor.activeWebSurfaceForDebug?.evaluateForDebug(
-                            "(function(){ const s = document.querySelector('.cm-scroller'); if (s) s.scrollTop += \(px); })()")
-                        return
-                    }
-                    if parts[1].hasPrefix("theme:"), let theme = ChalkTheme(rawValue: String(parts[1].dropFirst(6))) {
-                        Preferences.colorTheme = theme
-                        SettingsBroadcast.applyGeneralSettings(roots: RootSplitViewController.everyLiveRoot())
-                        self.settingsWindow?.pinAppearance()
-                        return
-                    }
-                    switch parts[1] {
-                    case "settings": self.showSettings()
-                    case "settings-light", "settings-dark":
-                        // The Appearance switch in Settings, through its own action.
-                        self.settingsWindow?.container.generalForTesting
-                            .selectAppearanceForTesting(parts[1] == "settings-dark" ? .dark : .light)
-                    case "new-tab": root.cmdNewFile(nil)
-                    case "close-tab": root.cmdCloseTab(nil)
-                    case "next-tab": root.cmdNextTab(nil)
-                    case "toggle-sidebar": root.cmdToggleSidebar(nil)
-                    case "toggle-outline-panel": root.cmdToggleOutlinePanel(nil)
-                    case "toggle-pdf-panel": root.cmdTogglePDFPanel(nil)
-                    case "toggle-folder": root.sidebar.toggleFirstFolderForDebug()
-                    case "quick-open": root.cmdQuickOpen(nil)
-                    case "zen": root.cmdEditingModeZen(nil)
-                    case "normal": root.cmdEditingModeNormal(nil)
-                    case "dark", "light":
-                        // What the Settings switch does: the broadcast, then the Settings window's own pin.
-                        Preferences.themePreference = parts[1] == "dark" ? .dark : .light
-                        SettingsBroadcast.applyGeneralSettings(roots: RootSplitViewController.everyLiveRoot())
-                        self.settingsWindow?.pinAppearance()
-                    case "fullscreen": root.view.window?.toggleFullScreen(nil)
-                    default: break
-                    }
+                    self.runDebugAction(parts[1], on: root)
                 }
             }
         }
@@ -451,6 +381,70 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 default: break
                 }
             }
+        }
+    }
+
+    /// One `CHALK_DEBUG_SCRIPT` action: `name` or `name:argument`.
+    private func runDebugAction(_ action: String, on root: RootSplitViewController) {
+        let pieces = action.split(separator: ":", maxSplits: 1).map(String.init)
+        let name = pieces[0]
+        let argument = pieces.count > 1 ? pieces[1] : ""
+        switch name {
+        case "open": root.openExternalDocument(URL(fileURLWithPath: argument))
+        case "snap":
+            // The whole window frame (titlebar, toolbar, chrome) rendered in-process, so a
+            // full-screen window on another Space can still be inspected. WebKit's remote
+            // layer renders blank here; the chrome is what this is for.
+            // Every visible window, as <path>-<index>.png; the editor window is 0.
+            for (index, window) in NSApp.windows.filter(\.isVisible).enumerated() {
+                guard let frame = window.contentView?.superview,
+                      let rep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { continue }
+                frame.cacheDisplay(in: frame.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?
+                    .write(to: URL(fileURLWithPath: "\(argument)-\(index).png"))
+            }
+        case "goto":
+            if let line = Int(argument) { root.editor.revealLine(line) }
+        case "resize":
+            let size = argument.split(separator: "x").compactMap { Double($0) }
+            guard size.count == 2, let window = root.view.window else { return }
+            var frame = window.frame
+            frame.origin.y += frame.height - size[1]
+            frame.size = NSSize(width: size[0], height: size[1])
+            window.setFrame(frame, display: true, animate: true)
+        case "js": root.editor.activeWebSurfaceForDebug?.evaluateForDebug(argument)
+        case "scroll":
+            // The editor's own scroller, so the scroll telemetry (chrome auto-hide) sees it.
+            guard let px = Int(argument) else { return }
+            root.editor.activeWebSurfaceForDebug?.evaluateForDebug(
+                "(function(){ const s = document.querySelector('.cm-scroller'); if (s) s.scrollTop += \(px); })()")
+        case "theme":
+            guard let theme = ChalkTheme(rawValue: argument) else { return }
+            Preferences.colorTheme = theme
+            SettingsBroadcast.applyGeneralSettings(roots: RootSplitViewController.everyLiveRoot())
+            settingsWindow?.pinAppearance()
+        case "settings": showSettings()
+        case "settings-light", "settings-dark":
+            // The Appearance switch in Settings, through its own action.
+            settingsWindow?.container.generalForTesting
+                .selectAppearanceForTesting(name == "settings-dark" ? .dark : .light)
+        case "new-tab": root.cmdNewFile(nil)
+        case "close-tab": root.cmdCloseTab(nil)
+        case "next-tab": root.cmdNextTab(nil)
+        case "toggle-sidebar": root.cmdToggleSidebar(nil)
+        case "toggle-outline-panel": root.cmdToggleOutlinePanel(nil)
+        case "toggle-pdf-panel": root.cmdTogglePDFPanel(nil)
+        case "toggle-folder": root.sidebar.toggleFirstFolderForDebug()
+        case "quick-open": root.cmdQuickOpen(nil)
+        case "zen": root.cmdEditingModeZen(nil)
+        case "normal": root.cmdEditingModeNormal(nil)
+        case "dark", "light":
+            // What the Settings switch does: the broadcast, then the Settings window's own pin.
+            Preferences.themePreference = name == "dark" ? .dark : .light
+            SettingsBroadcast.applyGeneralSettings(roots: RootSplitViewController.everyLiveRoot())
+            settingsWindow?.pinAppearance()
+        case "fullscreen": root.view.window?.toggleFullScreen(nil)
+        default: break
         }
     }
     #endif

@@ -18,13 +18,22 @@ public struct CompileIssue: Equatable, Sendable {
     }
 }
 
-/// Issues from latexmk / pdflatex (`-file-line-error`), tectonic and pandoc output.
+/// Issues from latexmk / pdflatex (`-file-line-error`), tectonic, pandoc and
+/// Quarto output. The VS Code extension's port (`compile-log.ts`) runs the same
+/// cases from `vscode/test/fixtures/markdown-compile.json`.
 public enum CompileLog {
     private static let fileLineError = LatexRoot.regex(#"^(.+?\.(?:tex|sty|cls|ltx|bib|dtx)):(\d+): (.+)$"#)
     private static let tectonic = LatexRoot.regex(#"^(error|warning): (.+?\.(?:tex|sty|cls|ltx|bib)):(\d+): (.+)$"#)
     private static let latexWarning = LatexRoot.regex(#"^(?:LaTeX|Package \w+) Warning: (.+?)(?: on input line (\d+))?\.?$"#)
     private static let bareError = LatexRoot.regex(#"^! (.+)$"#)
     private static let lineMarker = LatexRoot.regex(#"^l\.(\d+)"#)
+    private static let pandocYaml = LatexRoot.regex(#"^Error parsing YAML metadata at "(.+?)" \(line (\d+), column \d+\):?$"#)
+    private static let pandocWarning = LatexRoot.regex(#"^\[WARNING\] (.+)$"#)
+    private static let pandocError = LatexRoot.regex(#"^pandoc: (.+)$"#)
+    private static let quartoError = LatexRoot.regex(#"^ERROR:(.*)$"#)
+    private static let quartoWarning = LatexRoot.regex(#"^WARN(?:ING)?: (.+)$"#)
+    /// Colour codes, should a tool ignore NO_COLOR.
+    private static let ansiEscape = LatexRoot.regex(#"\x{1B}\[[0-9;]*[A-Za-z]"#)
 
     private static func groups(_ re: NSRegularExpression, _ s: String) -> [String?]? {
         let ns = s as NSString
@@ -40,9 +49,12 @@ public enum CompileLog {
     }
 
     /// Errors first, then warnings, each in output order, without the
-    /// duplicates latexmk prints when it repeats a pass.
-    public static func issues(in output: String) -> [CompileIssue] {
-        let lines = output.components(separatedBy: .newlines)
+    /// duplicates latexmk prints when it repeats a pass. With `markdown`, TeX's
+    /// own line numbers are dropped: they count lines of the LaTeX that pandoc
+    /// generated, not of the Markdown file.
+    public static func issues(in output: String, markdown: Bool = false) -> [CompileIssue] {
+        let plain = ansiEscape.stringByReplacingMatches(in: output, range: NSRange(location: 0, length: (output as NSString).length), withTemplate: "")
+        let lines = plain.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
         var errors: [CompileIssue] = []
         var warnings: [CompileIssue] = []
         var seen = Set<String>()
@@ -50,6 +62,16 @@ public enum CompileLog {
             let key = "\(issue.severity)|\(issue.file ?? "")|\(issue.line ?? 0)|\(issue.message)"
             guard seen.insert(key).inserted else { return }
             if issue.severity == .error { errors.append(issue) } else { warnings.append(issue) }
+        }
+        /// Up to three lines after `i`, trimmed, ending at a blank line or TeX's `l.N`.
+        func continuation(after i: Int) -> [String] {
+            var out: [String] = []
+            for next in lines[(i + 1)..<min(lines.count, i + 4)] {
+                let t = next.trimmingCharacters(in: .whitespaces)
+                if t.isEmpty || groups(lineMarker, next) != nil { break }
+                out.append(t)
+            }
+            return out
         }
         for (i, line) in lines.enumerated() {
             if let g = groups(tectonic, line), let file = g[2], let ln = g[3], let msg = g[4] {
@@ -59,9 +81,28 @@ public enum CompileLog {
             } else if let g = groups(bareError, line), let msg = g[1] {
                 // Without -file-line-error TeX names the line a few lines later as `l.42`.
                 let lineNo = lines[(i + 1)..<min(lines.count, i + 8)].lazy.compactMap { groups(lineMarker, $0)?[1] ?? nil }.first
-                add(CompileIssue(severity: .error, file: nil, line: lineNo.flatMap { Int($0) }, message: msg))
+                add(CompileIssue(severity: .error, file: nil, line: markdown ? nil : lineNo.flatMap { Int($0) }, message: msg))
             } else if let g = groups(latexWarning, line), let msg = g[1] {
-                add(CompileIssue(severity: .warning, file: nil, line: g[2].flatMap { Int($0) }, message: msg))
+                add(CompileIssue(severity: .warning, file: nil, line: markdown ? nil : g[2].flatMap { Int($0) }, message: msg))
+            } else if !markdown {
+                continue
+            } else if let g = groups(pandocYaml, line), let file = g[1], let ln = g[2] {
+                let detail = continuation(after: i)
+                add(CompileIssue(severity: .error, file: cleanFile(file), line: Int(ln),
+                                 message: detail.isEmpty ? "Error parsing YAML metadata" : detail.joined(separator: " ")))
+            } else if let g = groups(pandocWarning, line), let msg = g[1] {
+                add(CompileIssue(severity: .warning, file: nil, line: nil, message: msg))
+            } else if let g = groups(pandocError, line), let msg = g[1] {
+                add(CompileIssue(severity: .error, file: nil, line: nil, message: msg))
+            } else if let g = groups(quartoError, line) {
+                let inline = (g[1] ?? "").trimmingCharacters(in: .whitespaces)
+                // A failed LaTeX run prints a bare `ERROR:`, Quarto's "compilation failed- …", then TeX's message.
+                var detail = inline.isEmpty ? continuation(after: i) : [inline]
+                if detail.count > 1, detail[0].hasPrefix("compilation failed") { detail.removeFirst() }
+                add(CompileIssue(severity: .error, file: nil, line: nil,
+                                 message: detail.isEmpty ? "Quarto reported an error" : detail.joined(separator: " ")))
+            } else if let g = groups(quartoWarning, line), let msg = g[1] {
+                add(CompileIssue(severity: .warning, file: nil, line: nil, message: msg))
             }
         }
         return errors + warnings

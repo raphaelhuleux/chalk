@@ -253,61 +253,33 @@ describe('mountEditor host seam', () => {
     expect(after.map((s) => s.trigger)).toContain('hi');
   });
 
-  // The clipboard bridge (window.__chalkEditor) the native host calls into to
-  // write UIPasteboard directly, since WebKit's own copy path doesn't reach the
-  // system pasteboard on Catalyst. Reads/writes go through these two methods.
   const cmView = () =>
     EditorView.findFromDOM(root.querySelector('.cm-editor') as HTMLElement)!;
-
-  it('getSelectionText slices the selection from editor state', () => {
-    const mock = mockPort();
-    const handle = mountEditor({ root, port: mock.port });
-    mock.push({ type: 'init', text: 'hello world', language: 'md' });
-    cmView().dispatch({ selection: { anchor: 0, head: 5 } });
-    expect(handle.getSelectionText()).toBe('hello');
-  });
-
-  it('getSelectionText is empty for a collapsed selection', () => {
-    const mock = mockPort();
-    const handle = mountEditor({ root, port: mock.port });
-    mock.push({ type: 'init', text: 'hello world', language: 'md' });
-    cmView().dispatch({ selection: { anchor: 4 } });
-    expect(handle.getSelectionText()).toBe('');
-  });
-
-  it('replaceSelection deletes the selection and flushes an edit', () => {
-    const mock = mockPort();
-    const handle = mountEditor({ root, port: mock.port });
-    mock.push({ type: 'init', text: 'hello world', language: 'md' });
-    cmView().dispatch({ selection: { anchor: 0, head: 6 } }); // 'hello '
-    handle.replaceSelection('');
-    expect(cmView().state.doc.toString()).toBe('world');
-    expect(mock.sent).toContainEqual({ type: 'edit', text: 'world' });
-  });
+  const type = (text: string) => cmView().dispatch(cmView().state.replaceSelection(text));
 
   // The C-5 epoch echo: the host stamps text pushes so it can drop edit
   // echoes that predate a buffer swap (keystroke racing a tab switch).
   it('echoes the epoch from the last applied init/update on every edit', () => {
     const mock = mockPort();
-    const handle = mountEditor({ root, port: mock.port });
+    mountEditor({ root, port: mock.port });
     mock.push({ type: 'init', text: 'one', language: 'md', epoch: 4 });
     cmView().dispatch({ selection: { anchor: 3 } });
-    handle.replaceSelection('!');
+    type('!');
     expect(mock.sent).toContainEqual({ type: 'edit', text: 'one!', epoch: 4 });
 
     // An update bumps the generation even when its text is identical to the
     // current doc (the early-return path must still record the epoch).
     mock.push({ type: 'update', text: 'one!', epoch: 5 });
-    handle.replaceSelection('?');
+    type('?');
     expect(mock.sent).toContainEqual({ type: 'edit', text: 'one!?', epoch: 5 });
   });
 
   it('sends edits without an epoch field for hosts that never stamp (VS Code)', () => {
     const mock = mockPort();
-    const handle = mountEditor({ root, port: mock.port });
+    mountEditor({ root, port: mock.port });
     mock.push({ type: 'init', text: 'plain', language: 'md' });
     cmView().dispatch({ selection: { anchor: 5 } });
-    handle.replaceSelection('.');
+    type('.');
     const edit = mock.sent.find((m) => m.type === 'edit');
     expect(edit).toEqual({ type: 'edit', text: 'plain.' });
     expect(edit && 'epoch' in edit).toBe(false);

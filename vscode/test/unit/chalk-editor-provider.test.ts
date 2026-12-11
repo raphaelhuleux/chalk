@@ -255,9 +255,19 @@ async function openPanel(
   };
 
   const context = { extensionUri: { fsPath: '/ext' } };
-  const provider = new ChalkEditorProvider(context as never, profile, {
-    appendLine: () => {},
-  } as never);
+  const outlineCalls: { op: string; panel: unknown; msg?: unknown }[] = [];
+  const outline = {
+    attach: (p: unknown) => outlineCalls.push({ op: 'attach', panel: p }),
+    detach: (p: unknown) => outlineCalls.push({ op: 'detach', panel: p }),
+    receive: (p: unknown, msg: unknown) => outlineCalls.push({ op: 'receive', panel: p, msg }),
+    viewStateChanged: () => outlineCalls.push({ op: 'viewStateChanged', panel: undefined }),
+  };
+  const provider = new ChalkEditorProvider(
+    context as never,
+    profile,
+    { appendLine: () => {} } as never,
+    outline as never,
+  );
   await provider.resolveCustomTextEditor(document as never, panel as never, {} as never);
   if (ready) {
     await onMessage({ type: 'ready' });
@@ -273,6 +283,8 @@ async function openPanel(
     updates: () => posted.filter((m) => m.type === 'update').map((m) => m.text),
     becomeVisible: () => viewState.forEach((l) => l()),
     dispose: () => onDispose(),
+    panel,
+    outlineCalls,
   };
 }
 
@@ -412,6 +424,24 @@ describe('ChalkEditorProvider: host → webview pushes', () => {
     panel.becomeVisible();
     await settle();
     expect(panel.updates()).toEqual([]);
+  });
+});
+
+describe('ChalkEditorProvider: Chalk Outline feed', () => {
+  it('attaches on every ready, forwards outline messages and view-state changes, detaches on dispose', async () => {
+    panel = await openPanel('# A\n');
+    const { outlineCalls } = panel;
+    expect(outlineCalls).toEqual([{ op: 'attach', panel: panel.panel }]);
+
+    const msg = { type: 'outline', items: [], cursorLine: 1 };
+    panel.send(msg);
+    panel.becomeVisible();
+    // A watchdog reload boots a fresh page, which sends `ready` again.
+    await panel.ready();
+    panel.dispose();
+    panel = null;
+    expect(outlineCalls.map((c) => c.op)).toEqual(['attach', 'receive', 'viewStateChanged', 'attach', 'detach']);
+    expect(outlineCalls[1].msg).toBe(msg);
   });
 });
 

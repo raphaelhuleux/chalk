@@ -18,8 +18,9 @@ public struct AiMarkRecord: Codable, Equatable, Sendable {
 /// One JSON file per marked document, keyed by `URL.fileIdentity`. A document with no marks has no
 /// file, so the folder only ever holds what the user still has to review.
 ///
-/// Writes go through one serial queue, coalesced to the latest record per path: typing in a marked
-/// document moves its marks on every debounced push.
+/// Writes go through one serial queue, coalesced to the latest record per path and held for
+/// `writeDelay`: typing in a marked document moves its marks on every debounced push, and each
+/// record carries the whole text. `load` reads the held record, and `flush` (quit) writes it now.
 public final class ProvenanceStore: @unchecked Sendable {
     public static let shared = ProvenanceStore(directory: RecoveryStore.aiMarksDirectory)
 
@@ -28,8 +29,11 @@ public final class ProvenanceStore: @unchecked Sendable {
     /// Only touched on `queue`. A nil value is a removal.
     private var unwritten: [String: AiMarkRecord?] = [:]
 
-    public init(directory: URL) {
+    private let writeDelay: TimeInterval
+
+    public init(directory: URL, writeDelay: TimeInterval = 1) {
         self.directory = directory
+        self.writeDelay = writeDelay
     }
 
     /// Writes pending for this path win over the file, so a re-seed right after a push is current.
@@ -66,20 +70,22 @@ public final class ProvenanceStore: @unchecked Sendable {
         queue.async {
             let idle = self.unwritten.isEmpty
             self.unwritten[path] = .some(record)
-            if idle { self.queue.async { self.writePending() } }
+            if idle { self.queue.asyncAfter(deadline: .now() + self.writeDelay) { self.writePending() } }
         }
     }
 
     private func writePending() {
         let batch = unwritten
         unwritten = [:]
+        if batch.values.contains(where: { $0 != nil }) {
+            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        }
         for (path, record) in batch {
             let file = url(for: path)
             guard let record else {
                 try? FileManager.default.removeItem(at: file)
                 continue
             }
-            try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
             try? JSONEncoder().encode(record).write(to: file, options: .atomic)
         }
     }
