@@ -10,12 +10,16 @@ public struct Location: Hashable {
     public let name: String
     public let url: URL
     public var needsReauthorization: Bool = false
+    /// From the app-wide Favorites (`FavoritesStore`), shown in every window.
+    public var isFavorite: Bool = false
 
-    public init(id: String, name: String, url: URL, needsReauthorization: Bool = false) {
+    public init(id: String, name: String, url: URL, needsReauthorization: Bool = false,
+                isFavorite: Bool = false) {
         self.id = id
         self.name = name
         self.url = url
         self.needsReauthorization = needsReauthorization
+        self.isFavorite = isFavorite
     }
 }
 
@@ -77,8 +81,7 @@ public final class LocationStore {
         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
         defer { NotificationCenter.default.post(name: .chalkLibraryDidChange, object: self) }
 
-        let target = url.fileIdentity
-        if let existing = recordID(matching: target) {
+        if let existing = location(matching: url)?.id {
             // Drop the session cache so the next locations() re-resolves the fresh bookmark.
             bookmarks.refresh(id: existing, with: url)
             if let cached = resolved.removeValue(forKey: existing) {
@@ -95,9 +98,11 @@ public final class LocationStore {
         }
     }
 
-    /// An unresolved Location has a placeholder URL and never matches; its own re-grant heals it.
-    private func recordID(matching identity: String) -> String? {
-        locations().first { $0.url.fileIdentity == identity }?.id
+    /// The Location whose folder is `url`, if any. An unresolved Location has a placeholder URL
+    /// and never matches; its own re-grant heals it.
+    public func location(matching url: URL) -> Location? {
+        let identity = url.fileIdentity
+        return locations().first { $0.url.fileIdentity == identity }
     }
 
     /// Replace a Location's bookmark with the re-picked folder and drop its session cache.

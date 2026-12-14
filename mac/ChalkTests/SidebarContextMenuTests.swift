@@ -47,9 +47,30 @@ final class SidebarContextMenuTests: XCTestCase {
         let menu = sidebar.rowMenu(for: node)
         XCTAssertEqual(titles(menu), [
             "New File", "New Folder",
+            "Add to Favorites",
             "Rename", "Duplicate", "Copy", "Copy Path",
             "Move to Trash",
         ], "a folder is not a document: no Open in New Window")
+    }
+
+    func testAFavoriteFolderRowOffersRemoval() throws {
+        let papers = root.appendingPathComponent("Papers")
+        var removed: [String] = []
+        sidebar.favoriteIDForFolder = { $0 == papers ? "fav" : nil }
+        sidebar.onRemoveLocation = { removed.append($0) }
+        let menu = sidebar.rowMenu(for: FileNode(url: papers, name: "Papers", isDirectory: true))
+        XCTAssertNil(item(in: menu, titled: "Add to Favorites"))
+        perform(try XCTUnwrap(item(in: menu, titled: "Remove from Favorites")))
+        XCTAssertEqual(removed, ["fav"])
+    }
+
+    func testAddToFavoritesOnAFolderRow() throws {
+        let papers = root.appendingPathComponent("Papers")
+        var added: [URL] = []
+        sidebar.onAddFavorite = { added.append($0) }
+        let menu = sidebar.rowMenu(for: FileNode(url: papers, name: "Papers", isDirectory: true))
+        perform(try XCTUnwrap(item(in: menu, titled: "Add to Favorites")))
+        XCTAssertEqual(added, [papers])
     }
 
     /// Separators keep the destructive item apart, as the design draws it.
@@ -107,10 +128,42 @@ final class SidebarContextMenuTests: XCTestCase {
     /// Location that lost access offers the re-grant instead.
     func testHeaderMenu() throws {
         let live = sidebar.headerMenu(for: Location(id: "test", name: "Root", url: root))
-        XCTAssertEqual(titles(live), ["New File", "New Folder", "Remove from Window"])
+        XCTAssertEqual(titles(live), ["New File", "New Folder", "Add to Favorites", "Remove from Window"])
         let dead = sidebar.headerMenu(for: Location(id: "dead", name: "Gone", url: root, needsReauthorization: true))
         XCTAssertEqual(titles(dead), ["Grant Access\u{2026}", "Remove from Window"])
         XCTAssertEqual(try XCTUnwrap(item(in: live, titled: "Remove from Window")).tag,
                        SidebarViewController.destructiveTag)
+    }
+
+    /// A favorite is in every window, so it is removed from Favorites, not from one window.
+    func testFavoriteHeaderMenu() throws {
+        let favorite = Location(id: "fav", name: "Root", url: root, isFavorite: true)
+        XCTAssertEqual(titles(sidebar.headerMenu(for: favorite)),
+                       ["New File", "New Folder", "Save New Files Here", "Remove from Favorites"])
+        let dead = Location(id: "fav", name: "Gone", url: root, needsReauthorization: true, isFavorite: true)
+        var removed: [String] = []
+        sidebar.onRemoveLocation = { removed.append($0) }
+        let deadMenu = sidebar.headerMenu(for: dead)
+        XCTAssertEqual(titles(deadMenu), ["Grant Access\u{2026}", "Remove from Favorites"])
+        perform(try XCTUnwrap(item(in: deadMenu, titled: "Remove from Favorites")))
+        XCTAssertEqual(removed, ["fav"], "a favorite without access is removed by id, not by its placeholder URL")
+    }
+
+    /// "Save New Files Here" is checked on the save folder and toggles it off there.
+    func testSaveNewFilesHereTogglesTheSaveFolder() throws {
+        let favorite = Location(id: "fav", name: "Root", url: root, isFavorite: true)
+        var saveFolderID: String?
+        sidebar.saveFolderIDProvider = { saveFolderID }
+        sidebar.onSetSaveFolder = { saveFolderID = $0 }
+
+        let unset = try XCTUnwrap(item(in: sidebar.headerMenu(for: favorite), titled: "Save New Files Here"))
+        XCTAssertEqual(unset.state, .off)
+        perform(unset)
+        XCTAssertEqual(saveFolderID, "fav")
+
+        let set = try XCTUnwrap(item(in: sidebar.headerMenu(for: favorite), titled: "Save New Files Here"))
+        XCTAssertEqual(set.state, .on)
+        perform(set)
+        XCTAssertNil(saveFolderID)
     }
 }

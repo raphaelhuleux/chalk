@@ -29,10 +29,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// defaults, or a throwaway suite under test.
     private let defaults: UserDefaults
     private let journal: WindowSessionJournal
+    /// The Favorites every window lists first. One store for the process: its
+    /// security scopes stay entered for the session, whatever window closes.
+    let favorites: FavoritesStore
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         journal = WindowSessionJournal(defaults: defaults)
+        favorites = FavoritesStore(defaults: defaults)
         super.init()
     }
 
@@ -92,7 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             // A cold Finder open gets an empty window for its file rather than
             // Welcome-plus-file; the audit harness assumes Welcome.
             let coldOpen = !pendingExternalURLs.isEmpty && !Self.isRestorationDisabled
-            openNewWindow(initialContent: coldOpen ? .openEmpty : .openWelcome)
+            openNewWindow(initialContent: coldOpen ? .openEmpty : .openWelcome, inheritsLastClosed: !coldOpen)
         }
         didFinishLaunching = true
         if !pendingExternalURLs.isEmpty {
@@ -207,7 +211,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// NSDocument app, so AppKit's default reopen would show nothing.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         guard editorWindows.isEmpty else { return true }
-        openNewWindow(initialContent: .openEmpty)
+        openNewWindow(initialContent: .openEmpty, inheritsLastClosed: true)
         return false
     }
 
@@ -222,17 +226,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func openNewWindow(windowID: String = AppDelegate.windowIDPrefix + UUID().uuidString,
                        initialContent: WindowContent = .openWelcome,
                        frame: NSRect? = nil,
-                       isRestored: Bool = false) -> EditorWindowController {
+                       isRestored: Bool = false,
+                       inheritsLastClosed: Bool = false) -> EditorWindowController {
         // The first window of this shell over a Catalyst install: the Library
         // those windows showed, keyed by scene sessions this shell cannot bring
         // back, becomes this window's. Once; later windows start empty.
         if !isRestored {
             WindowLocations.seedFromOtherShellOnce(window: windowID, idPrefix: Self.windowIDPrefix, defaults: defaults)
+            // Only a window that stands in for the closed one: a window made
+            // for a Finder open must stay pristine (`ExternalOpenRouter`).
+            if inheritsLastClosed { WindowLocations.seedFromLastClosed(window: windowID, defaults: defaults) }
         }
         let locations = LocationStore(
             bookmarks: WindowLocations.store(forWindow: windowID, isRestoredWindow: isRestored, defaults: defaults))
         let controller = EditorWindowController(
-            windowID: windowID, initialContent: initialContent, locationStore: locations, frame: frame)
+            windowID: windowID, initialContent: initialContent, locationStore: locations,
+            favorites: favorites, frame: frame)
         controller.onClose = { [weak self, weak controller] in
             guard let self, let controller else { return }
             self.windowDidClose(controller)
@@ -247,13 +256,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return controller
     }
 
-    /// The window closed for good (not under a quit): its Locations go with
-    /// it, and the journal no longer lists it.
+    /// The window closed for good (not under a quit), so the journal drops it.
+    /// Its Locations go with it, unless it was the last window: then the next
+    /// window that stands in for it inherits them.
     private func windowDidClose(_ controller: EditorWindowController) {
         logState("closed", controller)
         editorWindows.removeAll { $0 === controller }
         guard !isTerminating else { return }
-        WindowLocations.discard(windows: [controller.windowID], defaults: defaults)
+        if editorWindows.isEmpty {
+            WindowLocations.retire(window: controller.windowID, defaults: defaults)
+        } else {
+            WindowLocations.discard(windows: [controller.windowID], defaults: defaults)
+        }
         writeJournal()
     }
 
@@ -295,7 +309,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Self.stateLog.info("\(line, privacy: .public)")
     }
 
-    @objc func cmdNewWindow(_ sender: Any?) { openNewWindow(initialContent: .openEmpty) }
+    @objc func cmdNewWindow(_ sender: Any?) { openNewWindow(initialContent: .openEmpty, inheritsLastClosed: true) }
 
     // MARK: - Files from outside
 

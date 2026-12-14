@@ -469,7 +469,13 @@ final class LibraryHeaderCellView: NSView {
     let nameLabel = NSTextField(labelWithString: "")
     let secondaryLabel = NSTextField(labelWithString: "")
     let slot = HeaderTrailingSlot()
+    /// Marks a favorite. Zero-width when hidden, so other headers keep their full name width.
+    let favoriteMark = NSImageView()
     private var nameTop: NSLayoutConstraint!
+    private var markWidth: NSLayoutConstraint!
+    private var markGap: NSLayoutConstraint!
+    private static let favoriteMarkSize: CGFloat = 9
+    private static let favoriteMarkGap: CGFloat = 4
 
     static let leading: CGFloat = 8
     static let trailing: CGFloat = 8
@@ -511,14 +517,25 @@ final class LibraryHeaderCellView: NSView {
         secondaryLabel.translatesAutoresizingMaskIntoConstraints = false
         secondaryLabel.isHidden = true
         slot.translatesAutoresizingMaskIntoConstraints = false
+        favoriteMark.image = NSImage(systemSymbolName: "star.fill", accessibilityDescription: "Favorite")?
+            .withSymbolConfiguration(.init(pointSize: Self.favoriteMarkSize, weight: .semibold))
+        favoriteMark.contentTintColor = .chalkTextMuted
+        favoriteMark.translatesAutoresizingMaskIntoConstraints = false
+        favoriteMark.isHidden = true
+        addSubview(favoriteMark)
         addSubview(nameLabel)
         addSubview(secondaryLabel)
         addSubview(slot)
         nameTop = nameLabel.topAnchor.constraint(equalTo: topAnchor, constant: Self.firstTopMargin)
+        markWidth = favoriteMark.widthAnchor.constraint(equalToConstant: 0)
+        markGap = favoriteMark.leadingAnchor.constraint(equalTo: nameLabel.trailingAnchor, constant: 0)
         NSLayoutConstraint.activate([
+            markWidth,
+            markGap,
             nameTop,
             nameLabel.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.leading),
-            nameLabel.trailingAnchor.constraint(lessThanOrEqualTo: slot.leadingAnchor, constant: -6),
+            favoriteMark.trailingAnchor.constraint(lessThanOrEqualTo: slot.leadingAnchor, constant: -6),
+            favoriteMark.centerYAnchor.constraint(equalTo: nameLabel.centerYAnchor),
             secondaryLabel.leadingAnchor.constraint(equalTo: nameLabel.leadingAnchor),
             secondaryLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -Self.trailing),
             secondaryLabel.topAnchor.constraint(equalTo: nameLabel.bottomAnchor, constant: Self.secondaryGap),
@@ -546,6 +563,9 @@ final class LibraryHeaderCellView: NSView {
             nameLabel.textColor = .chalkTextPrimary
             secondaryLabel.isHidden = true
         }
+        favoriteMark.isHidden = !location.isFavorite
+        markWidth.constant = location.isFavorite ? Self.favoriteMarkSize + 2 : 0
+        markGap.constant = location.isFavorite ? Self.favoriteMarkGap : 0
         slot.apply(count: count, collapsed: collapsed)
     }
 }

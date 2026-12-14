@@ -41,7 +41,7 @@ final class MenuRoutingTests: XCTestCase {
         XCTAssertEqual(main.items.map { $0.submenu?.title ?? "" }, ["", "File", "Edit", "View", "Typeset", "Window", "Help"])
 
         let file = try submenu(titled: "File", in: main)
-        XCTAssertEqual(itemTitles(file), ["New Window", "New", "Quick Open\u{2026}", "Add Folder to Window\u{2026}", "Save", "Close Tab"])
+        XCTAssertEqual(itemTitles(file), ["New Window", "New", "Quick Open\u{2026}", "Add Folder to Window\u{2026}", "Add Folder to Favorites\u{2026}", "Save", "Close Tab"])
         XCTAssertNil(file.items.first { $0.title == "Close" }, "the system Close item would shadow Close Tab on ⌘W")
 
         let view = try submenu(titled: "View", in: main)

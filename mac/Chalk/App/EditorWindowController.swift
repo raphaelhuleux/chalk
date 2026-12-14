@@ -25,14 +25,17 @@ final class EditorWindowController: NSWindowController, NSWindowDelegate {
     ///   - windowID: a restored window's id, or a fresh one.
     ///   - locationStore: this window's folders; the app delegate hands in the
     ///     per-window store, tests leave it detached.
+    ///   - favorites: the app-wide Favorites, detached likewise under test.
     ///   - frame: the restored frame in screen coordinates, else the default
     ///     size centred.
     init(windowID: String = UUID().uuidString,
          initialContent: WindowContent = .openWelcome,
          locationStore: LocationStore = .detached(),
+         favorites: FavoritesStore = .detached(),
          frame: NSRect? = nil) {
         self.windowID = windowID
-        root = RootSplitViewController(locationStore: locationStore, initialContent: initialContent)
+        root = RootSplitViewController(locationStore: locationStore, favorites: favorites,
+                                       initialContent: initialContent)
         let window = EditorWindowController.makeChromeWindow(
             contentRect: NSRect(origin: .zero, size: EditorWindowController.defaultSize))
         window.contentMinSize = ChalkMetrics.minWindowSize

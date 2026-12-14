@@ -210,6 +210,9 @@ final class EditorContainerViewController: NSViewController {
     /// A draft was saved to `url` (first save picked a location), so the host
     /// can refresh the sidebar to show the new file.
     var onDraftSaved: ((URL) -> Void)?
+    /// The folder the Save panel opens in for a draft: the favorite chosen with
+    /// "Save New Files Here". nil means Chalk's own folder.
+    var saveDirectoryProvider: () -> URL? = { nil }
     /// This window's Library roots, handed to every tab's controller (figure search bound).
     var libraryRootsProvider: () -> [URL] = { [] }
 
@@ -2397,13 +2400,14 @@ extension EditorContainerViewController: DocumentControllerDelegate {
         let text = controller.currentText
         // The draft's own language: the default-file-type preference may have changed since.
         let name = "\(tab.displayName).\(controller.language.fileExtension)"
-        let proposed = SampleContent.documentsURL.appendingPathComponent(name)
+        let directory = saveDirectoryProvider() ?? SampleContent.documentsURL
+        let proposed = directory.appendingPathComponent(name)
         pendingDraftSave = (tab, text, proposed, completion)
         guard let window = view.window else { return }
 
         let panel = NSSavePanel()
         panel.nameFieldStringValue = name
-        panel.directoryURL = SampleContent.documentsURL // default to the Chalk folder
+        panel.directoryURL = directory
         panel.canCreateDirectories = true
         activeSavePanel = panel
         panel.beginSheetModal(for: window) { [weak self] response in

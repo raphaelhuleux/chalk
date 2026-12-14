@@ -30,6 +30,8 @@ enum MainMenu {
         let addFolder = file.addItem(withTitle: "Add Folder to Window\u{2026}",
                                      action: #selector(RootSplitViewController.cmdAddLocation(_:)), keyEquivalent: "o")
         addFolder.keyEquivalentModifierMask = [.command, .shift]
+        file.addItem(withTitle: "Add Folder to Favorites\u{2026}",
+                     action: #selector(RootSplitViewController.cmdAddFavorite(_:)), keyEquivalent: "")
         file.addItem(.separator())
         file.addItem(withTitle: "Save", action: #selector(RootSplitViewController.cmdSave(_:)), keyEquivalent: "s")
         file.addItem(withTitle: "Close Tab", action: #selector(RootSplitViewController.cmdCloseTab(_:)), keyEquivalent: "w")

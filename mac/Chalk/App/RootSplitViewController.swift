@@ -28,6 +28,8 @@ final class RootSplitViewController: NSViewController {
     /// This window's own folder list; the detached default keeps windows built
     /// in tests off the persisted bookmarks.
     let locationStore: LocationStore
+    /// The app-wide Favorites, listed above this window's own folders.
+    let favorites: FavoritesStore
 
     // The columns. Hand-laid rather than an NSSplitView: the sidebar slide
     // translates the columns over frames that are already final, which a
@@ -144,9 +146,11 @@ final class RootSplitViewController: NSViewController {
     /// `log stream --predicate 'subsystem == "com.huleux.chalk" AND category == "chrome"' --info`.
     private static let chromeLog = Logger(subsystem: "com.huleux.chalk", category: "chrome")
 
-    /// `locationStore` is this window's own folder list.
-    init(locationStore: LocationStore = .detached(), initialContent: WindowContent = .openWelcome) {
+    /// `locationStore` is this window's own folder list; `favorites` is shared by every window.
+    init(locationStore: LocationStore = .detached(), favorites: FavoritesStore = .detached(),
+         initialContent: WindowContent = .openWelcome) {
         self.locationStore = locationStore
+        self.favorites = favorites
         // Seed before anything enumerates the sample folder. Idempotent.
         let welcome = SampleContent.ensureSeeded()
         super.init(nibName: nil, bundle: nil)
@@ -811,28 +815,43 @@ final class RootSplitViewController: NSViewController {
         releaseExternalScopes()
     }
 
-    /// This window's folders that currently grant access.
+    /// The folders this window's Library lists (Favorites first) that currently grant access.
     var libraryRoots: [URL] {
         #if DEBUG
         if let override = libraryRootsOverrideForTesting { return override }
         #endif
-        return locationStore.locations().filter { !$0.needsReauthorization }.map(\.url)
+        return libraryLocations().filter { !$0.needsReauthorization }.map(\.url)
+    }
+
+    /// What the Library lists: the Favorites, then this window's own folders.
+    func libraryLocations() -> [Location] {
+        FavoritesStore.merged(favorites: favorites.locations(), window: locationStore.locations())
     }
     #if DEBUG
     /// Set with the Library's test folders, so Quick Open and asset resolution see them too.
     private var libraryRootsOverrideForTesting: [URL]?
     #endif
 
-    /// No tabs and no folders: an external folder open fills this window instead of opening another.
+    /// No tabs and no folders of its own (every window has the Favorites): an external folder
+    /// open fills this window instead of opening another.
     var isPristine: Bool { editor.openTabCount == 0 && locationStore.locations().isEmpty }
 
     /// Add `url` to this window's folders and show the Library. False when it
     /// could not be stored (the user has been told).
     @discardableResult
     func addFolderToWindow(_ url: URL) -> Bool {
-        guard locationStore.add(url: url) else {
+        showLibrary(added: locationStore.add(url: url), url, to: "this window")
+    }
+
+    /// Add `url` to the Favorites every window lists, as `addFolderToWindow` does.
+    func addFolderToFavorites(_ url: URL) {
+        showLibrary(added: favorites.add(url: url), url, to: "Favorites")
+    }
+
+    private func showLibrary(added: Bool, _ url: URL, to destination: String) -> Bool {
+        guard added else {
             sidebar.showFileOpFailure(
-                "Couldn\u{2019}t add \u{201C}\(url.lastPathComponent)\u{201D} to this window. Try adding the folder again.")
+                "Couldn\u{2019}t add \u{201C}\(url.lastPathComponent)\u{201D} to \(destination). Try adding the folder again.")
             return false
         }
         setSidebarVisible(true)
@@ -968,7 +987,14 @@ final class RootSplitViewController: NSViewController {
 
     /// Wire the Library's callbacks and the cross-window signals.
     private func wireLibrary() {
-        sidebar.locationsProvider = { [weak self] in self?.locationStore.locations() ?? [] }
+        sidebar.locationsProvider = { [weak self] in self?.libraryLocations() ?? [] }
+        sidebar.saveFolderIDProvider = { [weak self] in self?.favorites.saveFolderID }
+        sidebar.favoriteIDForFolder = { [weak self] url in self?.favorites.favorite(matching: url)?.id }
+        sidebar.onAddFavorite = { [weak self] url in self?.addFolderToFavorites(url) }
+        sidebar.onSetSaveFolder = { [weak self] id in self?.favorites.saveFolderID = id }
+        editor.saveDirectoryProvider = { [weak self] in self?.favorites.saveDirectory }
+        // Favorites and window Locations share one remove and one re-grant
+        // route: record ids are unique across both stores.
         // The Library's list starts on the chrome floor: it asks, every
         // layout pass, and the host answers from its own live chrome.
         sidebar.treeTopProvider = { [weak self] in self?.libraryTreeTopForLibrary() }
@@ -994,11 +1020,19 @@ final class RootSplitViewController: NSViewController {
         // broadcasts `.chalkLibraryDidChange`, which reloads every window's
         // sidebar, including this one, so no local reload here.
         sidebar.onReauthorizeLocation = { [weak self] id, url in
-            self?.locationStore.reauthorize(id: id, with: url)
+            guard let self else { return }
+            if favorites.owns(id: id) {
+                favorites.reauthorize(id: id, with: url)
+            } else {
+                locationStore.reauthorize(id: id, with: url)
+            }
         }
         // "Remove from Window" drops the Location's security-scoped bookmark
         // and refreshes the tree. Open tabs from that Location stay open.
-        sidebar.onRemoveLocation = { [weak self] id in self?.locationStore.remove(id: id) }
+        sidebar.onRemoveLocation = { [weak self] id in
+            guard let self else { return }
+            if favorites.owns(id: id) { favorites.remove(id: id) } else { locationStore.remove(id: id) }
+        }
         // A file created from a sidebar context menu opens in a tab.
         sidebar.onOpenCreatedFile = { [weak self] url in self?.editor.open(url: url) }
         // A draft (Cmd+N) saved to a location for the first time: surface the
@@ -1587,6 +1621,10 @@ final class RootSplitViewController: NSViewController {
 
     @objc func cmdAddLocation(_ sender: Any? = nil) {
         sidebar.presentAddLocationPicker()
+    }
+
+    @objc func cmdAddFavorite(_ sender: Any? = nil) {
+        sidebar.presentAddFavoritePicker()
     }
 
     // MARK: - Editing modes

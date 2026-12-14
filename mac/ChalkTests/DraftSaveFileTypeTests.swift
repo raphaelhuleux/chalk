@@ -35,4 +35,22 @@ final class DraftSaveFileTypeTests: XCTestCase {
                                  "the save panel was handed a file")
         XCTAssertEqual(file.pathExtension, "tex")
     }
+
+    /// "Save New Files Here" points the Save panel at that favorite; without one, Chalk's folder.
+    func testDraftSaveProposesTheSaveFolder() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("chalk-save-\(UUID().uuidString)")
+        editor.saveDirectoryProvider = { folder }
+        editor.newFile()
+        editor.save()
+        XCTAssertEqual(try XCTUnwrap(editor.pendingDraftSaveFileForTesting).deletingLastPathComponent().path,
+                       folder.path)
+    }
+
+    func testDraftSaveFallsBackToChalksFolder() throws {
+        editor.saveDirectoryProvider = { nil }
+        editor.newFile()
+        editor.save()
+        XCTAssertEqual(try XCTUnwrap(editor.pendingDraftSaveFileForTesting).deletingLastPathComponent().path,
+                       SampleContent.documentsURL.path)
+    }
 }

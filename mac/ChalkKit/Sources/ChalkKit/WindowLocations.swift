@@ -10,6 +10,8 @@ public enum WindowLocations {
     static let migratedFlagKey = "chalk.locations.migratedToWindows"
     /// Outside `keyPrefix`, so no per-window sweep or scan ever sees it.
     static let otherShellSeededFlagKey = "chalk.locations.seededFromOtherShell"
+    /// The list of the last window to close outside a quit. Outside `keyPrefix`, so no sweep sees it.
+    static let lastClosedKey = "chalk.locations.lastClosed"
     static let keyPrefix = "chalk.window-locations."
 
     public static func key(forWindow windowID: String) -> String { keyPrefix + windowID }
@@ -77,6 +79,23 @@ public enum WindowLocations {
         guard !hasAnyList(withIDPrefix: idPrefix, defaults: defaults) else { return }
         seedIfAbsent(window: windowID, with: records(ofWindowsNotPrefixed: idPrefix, defaults: defaults),
                      defaults: defaults)
+    }
+
+    /// The last window closed outside a quit: keep its list for the next new window
+    /// (`seedFromLastClosed`) instead of forgetting it, so reopening from the Dock shows the same folders.
+    public static func retire(window windowID: String, defaults: UserDefaults = .standard) {
+        let key = key(forWindow: windowID)
+        if let data = defaults.data(forKey: key) { defaults.set(data, forKey: lastClosedKey) }
+        defaults.removeObject(forKey: key)
+    }
+
+    /// Give a new window the retired list, once: the key is consumed whether or not it was used.
+    public static func seedFromLastClosed(window windowID: String, defaults: UserDefaults = .standard) {
+        guard let data = defaults.data(forKey: lastClosedKey) else { return }
+        defaults.removeObject(forKey: lastClosedKey)
+        let key = key(forWindow: windowID)
+        guard defaults.object(forKey: key) == nil else { return }
+        defaults.set(data, forKey: key)
     }
 
     /// Forget the lists of windows the OS discarded (closed for good).

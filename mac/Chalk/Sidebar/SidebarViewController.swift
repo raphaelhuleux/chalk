@@ -53,14 +53,26 @@ final class SidebarViewController: NSViewController {
     var onOpenFileInNewWindow: ((URL) -> Void)?
     /// Picked a folder to add as a Location.
     var onAddLocation: ((URL) -> Void)?
-    /// Chose "Remove from Window" on a Location header.
+    /// "Remove from Window" or "Remove from Favorites", by record id: a
+    /// favorite that lost access has a placeholder URL.
     var onRemoveLocation: ((String) -> Void)?
     /// Re-picked the folder for a Location that lost sandbox access; the
     /// coordinator re-bookmarks it in place via `LocationStore.reauthorize`.
     var onReauthorizeLocation: ((_ id: String, _ url: URL) -> Void)?
-    /// Location id awaiting a folder re-pick: routes the next panel result to
-    /// `onReauthorizeLocation` instead of `onAddLocation`.
-    private var pendingReauthorizationID: String?
+    /// "Add to Favorites" on a folder, or File > Add Folder to Favorites.
+    var onAddFavorite: ((URL) -> Void)?
+    /// "Save New Files Here": a favorite's id, or nil to go back to the default folder.
+    var onSetSaveFolder: ((String?) -> Void)?
+    /// The favorite new files are saved into, for the menu's checkmark.
+    var saveFolderIDProvider: (() -> String?)?
+    /// The favorite a folder row is, if any, for its menu.
+    var favoriteIDForFolder: ((URL) -> String?)?
+    /// Where a folder-panel pick goes.
+    private enum PanelTarget {
+        case window
+        case favorites
+        case reauthorize(id: String)
+    }
     /// Created a file via a context menu; the coordinator opens it in a tab.
     var onOpenCreatedFile: ((URL) -> Void)?
     /// A file or folder was renamed or drag-moved on disk. The coordinator
@@ -1088,7 +1100,8 @@ final class SidebarViewController: NSViewController {
     }
 
     /// A Location header's menu: New File / New Folder (Grant Access when the
-    /// Location lost access) plus "Remove from Window".
+    /// Location lost access), the Favorites items, then "Remove from Window",
+    /// or "Remove from Favorites" for a favorite.
     func headerMenu(for location: Location) -> NSMenu {
         let menu = NSMenu()
         if location.needsReauthorization {
@@ -1099,12 +1112,34 @@ final class SidebarViewController: NSViewController {
             })
         } else {
             for item in createItems(in: location.url) { menu.addItem(item) }
+            menu.addItem(.separator())
+            if location.isFavorite {
+                let isSaveFolder = saveFolderIDProvider?() == location.id
+                let save = MenuActionItem(title: "Save New Files Here") { [weak self] in
+                    self?.onSetSaveFolder?(isSaveFolder ? nil : location.id)
+                }
+                save.state = isSaveFolder ? .on : .off
+                menu.addItem(save)
+            } else {
+                menu.addItem(favoriteItem(for: location.url))
+            }
         }
         menu.addItem(.separator())
-        menu.addItem(Self.destructive(MenuActionItem(title: "Remove from Window") { [weak self] in
+        let remove = location.isFavorite ? "Remove from Favorites" : "Remove from Window"
+        menu.addItem(Self.destructive(MenuActionItem(title: remove) { [weak self] in
             self?.onRemoveLocation?(location.id)
         }))
         return menu
+    }
+
+    /// A folder row's Favorites item: add it, or remove it when it already is one.
+    func favoriteItem(for folder: URL) -> NSMenuItem {
+        if let id = favoriteIDForFolder?(folder) {
+            return Self.destructive(MenuActionItem(title: "Remove from Favorites") { [weak self] in
+                self?.onRemoveLocation?(id)
+            })
+        }
+        return MenuActionItem(title: "Add to Favorites") { [weak self] in self?.onAddFavorite?(folder) }
     }
 
     /// Mark a menu item as destructive: red, like the system's own.
@@ -1312,7 +1347,9 @@ final class SidebarViewController: NSViewController {
     // MARK: - Folder panels
 
     /// Present the folder panel to add a Location (File > Add Folder to Window).
-    func presentAddLocationPicker() {
+    func presentAddLocationPicker() { presentFolderPanel(for: .window) }
+
+    private func presentFolderPanel(for target: PanelTarget) {
         // System styling on purpose: the open panel is an OS-owned sheet.
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
@@ -1321,15 +1358,11 @@ final class SidebarViewController: NSViewController {
         panel.prompt = "Add"
         let finish: (NSApplication.ModalResponse) -> Void = { [weak self] response in
             guard let self else { return }
-            guard response == .OK, let url = panel.url else {
-                self.pendingReauthorizationID = nil
-                return
-            }
-            if let id = self.pendingReauthorizationID {
-                self.pendingReauthorizationID = nil
-                self.onReauthorizeLocation?(id, url)
-            } else {
-                self.onAddLocation?(url)
+            guard response == .OK, let url = panel.url else { return }
+            switch target {
+            case .window: self.onAddLocation?(url)
+            case .favorites: self.onAddFavorite?(url)
+            case .reauthorize(let id): self.onReauthorizeLocation?(id, url)
             }
             self.reload()
         }
@@ -1340,11 +1373,13 @@ final class SidebarViewController: NSViewController {
         }
     }
 
+    /// Present the folder panel to add a favorite (File > Add Folder to Favorites).
+    func presentAddFavoritePicker() { presentFolderPanel(for: .favorites) }
+
     /// Present the folder panel to re-grant a Location that lost access; the
     /// pick heals the existing record instead of adding a new one.
     func presentReauthorizePicker(for id: String) {
-        pendingReauthorizationID = id
-        presentAddLocationPicker()
+        presentFolderPanel(for: .reauthorize(id: id))
     }
 }
 

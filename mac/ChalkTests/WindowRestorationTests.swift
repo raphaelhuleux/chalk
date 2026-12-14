@@ -182,6 +182,38 @@ final class WindowRestorationTests: XCTestCase {
         XCTAssertEqual(delegate.editorWindows.map(\.windowID), [b.windowID])
     }
 
+    private func recordIDs(ofWindow id: String) throws -> [String] {
+        let data = try XCTUnwrap(defaults.data(forKey: WindowLocations.key(forWindow: id)))
+        return try JSONDecoder().decode([LocationRecord].self, from: data).map(\.id)
+    }
+
+    private func closeTheOnlyWindowHoldingAFolder(_ delegate: AppDelegate) throws {
+        let only = delegate.openNewWindow(initialContent: .openEmpty)
+        defaults.set(try JSONEncoder().encode([LocationRecord(id: "kept", name: "Notes", bookmark: Data([1]))]),
+                     forKey: WindowLocations.key(forWindow: only.windowID))
+        only.close()
+        XCTAssertTrue(delegate.editorWindows.isEmpty)
+    }
+
+    /// Closing the last window and asking for a new one brings its folders back.
+    func testTheLastWindowsFoldersComeBackInTheNextNewWindow() throws {
+        let delegate = AppDelegate(defaults: defaults)
+        try closeTheOnlyWindowHoldingAFolder(delegate)
+        delegate.cmdNewWindow(nil)
+        controllers = delegate.editorWindows
+        XCTAssertEqual(try recordIDs(ofWindow: delegate.editorWindows[0].windowID), ["kept"])
+    }
+
+    /// A window made for a Finder open must stay pristine, or the folder lands in a second window.
+    func testAWindowMadeForAnExternalOpenDoesNotInheritTheFolders() throws {
+        let delegate = AppDelegate(defaults: defaults)
+        try closeTheOnlyWindowHoldingAFolder(delegate)
+        let external = delegate.openNewWindow(initialContent: .openEmpty)
+        controllers = [external]
+        XCTAssertEqual(try recordIDs(ofWindow: external.windowID), [])
+        XCTAssertNotNil(defaults.data(forKey: "chalk.locations.lastClosed"), "kept for the next Dock reopen")
+    }
+
     /// New Window is a deliberately fresh window: empty, no Welcome.
     func testNewWindowOpensEmpty() {
         let delegate = AppDelegate(defaults: defaults)

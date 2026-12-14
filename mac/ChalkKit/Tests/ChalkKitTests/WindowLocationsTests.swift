@@ -106,6 +106,38 @@ final class WindowLocationsTests: XCTestCase {
         WindowLocations.seedFromOtherShellOnce(window: "mac-new", idPrefix: "mac-", defaults: defaults)
         XCTAssertNil(defaults.object(forKey: WindowLocations.key(forWindow: "mac-new")))
     }
+
+    /// Closing the last window and opening a new one (Dock click, relaunch) keeps the folders.
+    func testTheLastClosedWindowsListSeedsTheNextNewWindowOnce() {
+        let a = WindowLocations.store(forWindow: "mac-A", isRestoredWindow: false, defaults: defaults)
+        defaults.set(legacy, forKey: WindowLocations.key(forWindow: "mac-A"))
+        XCTAssertEqual(a.records().map(\.id), ["old"])
+        WindowLocations.retire(window: "mac-A", defaults: defaults)
+        XCTAssertNil(defaults.object(forKey: WindowLocations.key(forWindow: "mac-A")))
+
+        WindowLocations.seedFromLastClosed(window: "mac-B", defaults: defaults)
+        let b = WindowLocations.store(forWindow: "mac-B", isRestoredWindow: false, defaults: defaults)
+        XCTAssertEqual(b.records().map(\.id), ["old"])
+
+        WindowLocations.seedFromLastClosed(window: "mac-C", defaults: defaults)
+        let c = WindowLocations.store(forWindow: "mac-C", isRestoredWindow: false, defaults: defaults)
+        XCTAssertEqual(c.records(), [], "the retired list is consumed by the first new window")
+    }
+
+    func testTheRetiredListSurvivesTheSweep() {
+        defaults.set(legacy, forKey: WindowLocations.key(forWindow: "mac-A"))
+        WindowLocations.retire(window: "mac-A", defaults: defaults)
+        WindowLocations.discardAll(except: [], idPrefix: "mac-", defaults: defaults)
+        XCTAssertNotNil(defaults.data(forKey: WindowLocations.lastClosedKey))
+    }
+
+    func testSeedingFromTheRetiredListNeverOverwritesAList() {
+        defaults.set(legacy, forKey: WindowLocations.key(forWindow: "mac-A"))
+        WindowLocations.retire(window: "mac-A", defaults: defaults)
+        defaults.set(Data("[]".utf8), forKey: WindowLocations.key(forWindow: "mac-B"))
+        WindowLocations.seedFromLastClosed(window: "mac-B", defaults: defaults)
+        XCTAssertEqual(WindowLocations.store(forWindow: "mac-B", isRestoredWindow: true, defaults: defaults).records(), [])
+    }
 }
 
 final class ExternalOpenRoutingTests: XCTestCase {

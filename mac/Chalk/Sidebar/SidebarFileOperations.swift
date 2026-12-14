@@ -140,7 +140,7 @@ extension SidebarViewController {
         ]
 
         let groups: [[NSMenuItem]] = node.isDirectory
-            ? [createItems(in: container), edit, trash]
+            ? [createItems(in: container), [favoriteItem(for: node.url)], edit, trash]
             : [open, edit, createItems(in: container), trash]
 
         let menu = NSMenu()
