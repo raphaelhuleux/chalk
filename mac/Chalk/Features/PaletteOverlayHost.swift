@@ -26,7 +26,7 @@ final class PaletteBackdropView: ThemedView {
 }
 
 /// One palette overlay: dim backdrop, glass card, click-to-dismiss, and the
-/// reveal/hide animation. Quick Open (⌘O) and the outline palette (⌘P) each
+/// instant reveal and short fade-out. Quick Open (⌘O) and the outline palette (⌘P) each
 /// own one. In-window overlays, not sheets, so opening is a view toggle with
 /// no window animation. Nothing palette-specific lives here; exclusion, focus
 /// return and the rest stay in `RootSplitViewController`.
@@ -36,6 +36,8 @@ final class PaletteOverlayHost {
     /// The glass card inside `backdrop`, animated independently of the scrim.
     private(set) var card: ChalkGlassView?
     private(set) var isVisible = false
+    /// Set by `present(holdingReveal: true)` until `releaseReveal` runs the animation.
+    private var revealHeld = false
     private weak var content: NSView?
     private var cardHeight: NSLayoutConstraint?
 
@@ -94,49 +96,45 @@ final class PaletteOverlayHost {
         cardHeight.constant = newHeight
     }
 
-    private static let hiddenTransform: CATransform3D = {
-        var transform = CATransform3DMakeTranslation(0, 6, 0)
-        transform = CATransform3DScale(transform, 0.97, 0.97, 1)
-        return transform
-    }()
-    private static let duration: TimeInterval = 0.10
+    /// Opening is instant (a palette is summoned to type into); only closing fades, briefly.
+    private static let fadeOutDuration: TimeInterval = 0.06
 
     private var motionAllowed: Bool { backdrop.chalkMotionAllowed }
 
-    /// Unhide instantly (layout must settle before animating), run
-    /// `beforeAnimating`, then fade and scale in. Reduce Motion skips the animation.
-    func present(beforeAnimating: () -> Void = {}) {
+    /// Unhide, settle layout, run `beforeAnimating`, then show at once.
+    /// `holdingReveal` keeps the overlay transparent, though live (its field can take the
+    /// keyboard), until `releaseReveal`: a palette whose content arrives a frame later opens
+    /// at its real height instead of growing out of its empty state.
+    func present(holdingReveal: Bool = false, beforeAnimating: () -> Void = {}) {
         guard let root = backdrop.superview else { return }
         isVisible = true
         backdrop.isHidden = false
         root.layoutSubtreeIfNeeded()
         beforeAnimating()
-        guard motionAllowed, let card else {
-            backdrop.alphaValue = 1
-            card?.alphaValue = 1
-            card?.layer?.transform = CATransform3DIdentity
+        if holdingReveal {
+            revealHeld = true
+            backdrop.alphaValue = 0
             return
         }
-        backdrop.alphaValue = 0
-        card.alphaValue = 0
-        // The card's layer anchors at its centre so the scale breathes from the middle.
-        card.layer?.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-        card.layer?.position = CGPoint(x: card.frame.midX, y: card.frame.midY)
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = Self.duration
-            context.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            backdrop.animator().alphaValue = 1
-            card.animator().alphaValue = 1
-        }
-        if let layer = card.layer {
-            layer.transform = CATransform3DIdentity
-            let scale = CABasicAnimation(keyPath: "transform")
-            scale.fromValue = NSValue(caTransform3D: Self.hiddenTransform)
-            scale.toValue = NSValue(caTransform3D: CATransform3DIdentity)
-            scale.duration = Self.duration
-            scale.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            layer.add(scale, forKey: "chalk.palette.reveal")
-        }
+        showNow()
+    }
+
+    /// Run the reveal `present(holdingReveal: true)` held back. A no-op once released or hidden.
+    func releaseReveal() {
+        guard revealHeld, isVisible, let root = backdrop.superview else { return }
+        revealHeld = false
+        root.layoutSubtreeIfNeeded()
+        showNow()
+    }
+
+    /// Show at once. Cancels a fade-out still in flight from a quick close, which would
+    /// otherwise play on to transparent before the model value shows.
+    private func showNow() {
+        backdrop.layer?.removeAllAnimations()
+        card?.layer?.removeAllAnimations()
+        backdrop.alphaValue = 1
+        card?.alphaValue = 1
+        card?.layer?.transform = CATransform3DIdentity
     }
 
     /// Fade out, then hide and reset. `beforeResigning` runs before the card
@@ -144,6 +142,7 @@ final class PaletteOverlayHost {
     /// skip hiding.
     func dismiss(beforeResigning: () -> Void = {}) {
         isVisible = false
+        revealHeld = false
         beforeResigning()
         resignContentFocus()
         guard motionAllowed, let card else {
@@ -151,7 +150,7 @@ final class PaletteOverlayHost {
             return
         }
         NSAnimationContext.runAnimationGroup({ context in
-            context.duration = Self.duration
+            context.duration = Self.fadeOutDuration
             context.timingFunction = CAMediaTimingFunction(name: .easeIn)
             backdrop.animator().alphaValue = 0
             card.animator().alphaValue = 0

@@ -86,7 +86,7 @@ final class SettingsEditorRowLayoutTests: XCTestCase {
     /// title-inventory test cannot see.
     func testSliderRowsShowAReadout() {
         XCTAssertEqual(laidOutRow(0).detailLabel.stringValue,
-                       "\(Int((Preferences.editorFontScale * 100).rounded()))%")
+                       "\(Int((Preferences.editorFontScale * Preferences.editorBaseFontSize).rounded())) pt")
         XCTAssertEqual(laidOutRow(3).detailLabel.stringValue,
                        "\(Int(Preferences.editorMeasure.rounded())) px")
         XCTAssertEqual(laidOutRow(4).detailLabel.stringValue,

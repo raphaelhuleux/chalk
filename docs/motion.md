@@ -166,7 +166,10 @@ Test: `TabDragSessionTests` (indicator shown, cleared on drop and on cancel).
 
 ### Palettes (Quick Open, outline)
 
-Existing 0.10 fade + 6 pt rise + 0.97 scale is kept; Reduce Motion instant.
+Opening is instant: no fade, rise or scale, because a palette is summoned to type into and any entrance reads as lag on a quick toggle.
+Closing fades out over 0.06 s, ease-in; a reopen during that fade cancels it.
+The outline palette holds its reveal until its snapshot lands (at most `outlineRevealHoldLimit`, 0.15 s), so it opens at its real height.
+Reduce Motion skips the fade-out.
 
 ### Auto-hide chrome
 

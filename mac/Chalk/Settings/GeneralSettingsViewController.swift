@@ -441,7 +441,8 @@ final class GeneralSettingsViewController: NSViewController {
     private func editorRows() -> [SettingsRowView] {
         let font = SettingsRowView(
             title: "Text Size", detail: Self.fontReadout(Preferences.editorFontScale),
-            control: makeSlider(range: Preferences.editorFontScaleRange, value: Preferences.editorFontScale,
+            control: makeSlider(range: Preferences.editorFontPointRange,
+                                value: Preferences.editorFontScale * Preferences.editorBaseFontSize,
                                 action: #selector(fontSlid)))
         fontRow = font
         let textFace = SettingsRowView(
@@ -541,11 +542,10 @@ final class GeneralSettingsViewController: NSViewController {
         onChange?()
     }
 
-    /// Snapped to 0.05 so it stays commensurate with the 0.1 Cmd+/Cmd- zoom step. Applies live.
+    /// The slider runs in points, snapped to whole ones like the 1 pt Cmd+/Cmd- step. Applies live.
     @objc private func fontSlid(_ slider: NSSlider) {
-        let snapped = (slider.doubleValue / 0.05).rounded() * 0.05
-        Preferences.editorFontScale = snapped
-        fontRow?.setDetail(Self.fontReadout(snapped))
+        Preferences.editorFontScale = slider.doubleValue.rounded() / Preferences.editorBaseFontSize
+        fontRow?.setDetail(Self.fontReadout(Preferences.editorFontScale))
         onChange?()
     }
 
@@ -586,7 +586,7 @@ final class GeneralSettingsViewController: NSViewController {
     }
 
     static func fontReadout(_ scale: Double) -> String {
-        "\(Int((scale * 100).rounded()))%"
+        "\(Int((scale * Preferences.editorBaseFontSize).rounded())) pt"
     }
 
     static func measureReadout(_ px: Double) -> String {

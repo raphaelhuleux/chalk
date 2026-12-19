@@ -25,11 +25,18 @@ final class QuickOpenViewController: PaletteListViewController {
     /// Feed the asynchronously enumerated file index. The palette presents first and fills in;
     /// `prepareForReuse` keeps the last index so it never flashes empty.
     func setFiles(_ files: [FileNode]) {
+        // The usual refresh finds the same files: skip it, or it reloads the table and
+        // drops an arrow-key selection made while the enumeration ran.
+        guard files.count != indexed.count || !zip(files, indexed).allSatisfy({ $0 == $1.node }) else { return }
         indexed = files.map { ($0, Self.key($0)) }
         applyQuery(currentQuery)
     }
 
     override var resultCount: Int { results.count }
+    /// The filter walks the whole index on the main thread; under this many files that is
+    /// well under a frame (174 files: under 1 ms), so typing filters at once.
+    override var queryDebounce: TimeInterval { indexed.count > Self.debounceThreshold ? 0.08 : 0 }
+    private static let debounceThreshold = 5_000
 
     override func computeResults(for query: String) {
         // A blank query yields the first 50 files in index order.

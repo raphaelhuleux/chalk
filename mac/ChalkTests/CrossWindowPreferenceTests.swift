@@ -38,6 +38,20 @@ final class CrossWindowPreferenceTests: XCTestCase {
         return root
     }
 
+    /// Zoom steps one whole point, and a stored fraction (an older 0.1 step) snaps back
+    /// onto the point grid instead of carrying the fraction forever.
+    func testZoomStepsOneWholePoint() {
+        let base = Preferences.editorBaseFontSize
+        Preferences.editorFontScale = 1.0
+        XCTAssertEqual(Preferences.editorFontScale(steppedBy: 1) * base, base + 1, accuracy: 1e-9)
+        XCTAssertEqual(Preferences.editorFontScale(steppedBy: -1) * base, base - 1, accuracy: 1e-9)
+        Preferences.editorFontScale = 1.1 // 18.7 pt
+        XCTAssertEqual(Preferences.editorFontScale(steppedBy: 1) * base, 20, accuracy: 1e-9)
+        Preferences.editorFontScale = 99
+        XCTAssertEqual(Preferences.editorFontScale * base, Preferences.editorFontPointRange.upperBound,
+                       accuracy: 1e-9, "the range clamps in points")
+    }
+
     func testZoomReachesEveryWindow() throws {
         let here = hostedRoot()
         let there = hostedRoot()

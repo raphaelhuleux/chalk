@@ -1244,7 +1244,9 @@ final class RootSplitViewController: NSViewController {
         if quickOpenHost.isVisible { hideQuickOpen(then: nil) }
         setUpOutlineOverlay()
         outlinePaletteVC.prepareForReuse()
-        outlineHost.present {
+        // Held until the outline lands (one bridge round trip, ~20 ms), so the card
+        // opens at its real height instead of growing out of the empty state.
+        outlineHost.present(holdingReveal: true) {
             // Release the webview's DOM focus before the palette grabs the
             // keyboard, or WebKit re-asserts first responder behind the
             // overlay and every keystroke dies.
@@ -1266,8 +1268,17 @@ final class RootSplitViewController: NSViewController {
                   generation == self.outlineFetchGeneration,
                   tabID == self.currentActiveTabID else { return }
             self.outlinePaletteVC.setSnapshot(snapshot ?? .empty)
+            self.outlineHost.releaseReveal()
+        }
+        // A slow or lost fetch still shows the palette (empty state, filled in if it lands).
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.outlineRevealHoldLimit) { [weak self] in
+            guard let self, generation == self.outlineFetchGeneration else { return }
+            self.outlineHost.releaseReveal()
         }
     }
+
+    /// The longest the outline palette waits for its snapshot before revealing anyway.
+    static let outlineRevealHoldLimit: TimeInterval = 0.15
 
     /// Mirror of `hideQuickOpen`: `then` fires at once so the jump feels
     /// instant while the scrim melts over the editor already scrolling.
@@ -1464,6 +1475,8 @@ final class RootSplitViewController: NSViewController {
     /// web editor's forwarded command), so same-selector dispatches inside
     /// `window` collapse to one. A deliberate repeat is slower than that.
     private func admitShellAction(_ selector: Selector, window: CFTimeInterval = 0.1) -> Bool {
+        // A held key's auto-repeat is never a new press: without this, holding ⌘P flickers.
+        if let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat { return false }
         let now = CACurrentMediaTime()
         if let last = lastShellDispatch[selector], now - last < window { return false }
         lastShellDispatch[selector] = now
@@ -1471,8 +1484,9 @@ final class RootSplitViewController: NSViewController {
     }
 
     /// ⌘O. Toggle: a second press closes the palette (and returns editor focus).
+    /// The default admit window: a wider one swallows a quick open-then-close.
     @objc func cmdQuickOpen(_ sender: Any? = nil) {
-        guard admitShellAction(#selector(cmdQuickOpen(_:)), window: 0.3) else { return }
+        guard admitShellAction(#selector(cmdQuickOpen(_:))) else { return }
         if quickOpenHost.isVisible {
             hideQuickOpen { [weak self] in self?.returnFocusAfterDismiss() }
         } else {
@@ -1482,7 +1496,7 @@ final class RootSplitViewController: NSViewController {
 
     /// ⌘P: the outline palette, with toggle semantics.
     @objc func cmdToggleOutline(_ sender: Any? = nil) {
-        guard admitShellAction(#selector(cmdToggleOutline(_:)), window: 0.3) else { return }
+        guard admitShellAction(#selector(cmdToggleOutline(_:))) else { return }
         if outlineHost.isVisible {
             hideOutlinePalette { [weak self] in self?.returnFocusAfterDismiss() }
         } else {
@@ -1612,8 +1626,8 @@ final class RootSplitViewController: NSViewController {
         view.window?.performClose(nil)
     }
 
-    @objc func cmdZoomIn(_ sender: Any? = nil) { setZoom(Preferences.editorFontScale + 0.1) }
-    @objc func cmdZoomOut(_ sender: Any? = nil) { setZoom(Preferences.editorFontScale - 0.1) }
+    @objc func cmdZoomIn(_ sender: Any? = nil) { setZoom(Preferences.editorFontScale(steppedBy: 1)) }
+    @objc func cmdZoomOut(_ sender: Any? = nil) { setZoom(Preferences.editorFontScale(steppedBy: -1)) }
     @objc func cmdZoomReset(_ sender: Any? = nil) { setZoom(1.0) }
 
     /// Zoom is one process-wide preference, so every window follows.
@@ -2224,6 +2238,7 @@ extension RootSplitViewController {
     var isOutlineVisibleForTesting: Bool { outlineHost.isVisible }
     var isQuickOpenVisibleForTesting: Bool { quickOpenHost.isVisible }
     var outlinePaletteVCForTesting: OutlinePaletteViewController { outlinePaletteVC }
+    var outlineBackdropAlphaForTesting: CGFloat { outlineHost.backdrop.alphaValue }
     var quickOpenVCForTesting: QuickOpenViewController { quickOpenVC }
     /// The cards' frames in root coordinates; null while unmounted.
     var quickOpenCardFrameForTesting: CGRect { quickOpenHost.cardFrameForTesting }

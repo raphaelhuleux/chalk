@@ -124,4 +124,65 @@ final class QuickOpenPaletteTests: XCTestCase {
         vc.didReveal()
         XCTAssertNotNil(vc.searchFieldForTesting.currentEditor(), "the search field holds the keyboard")
     }
+
+    /// Rows already on screen follow the keyboard: the "return" badge and the
+    /// accent pill move with ↓. AppKit puts a separator view ahead of the cell
+    /// in each row view, and never calls `drawSelection` under `.none`.
+    func testArrowMovesTheBadgeAndPillOnVisibleRows() throws {
+        let vc = makeVC()
+        let window = NSWindow.hostedForTesting(frame: CGRect(x: 0, y: 0, width: 600, height: 500))
+        window.rootViewController = vc
+        window.isHidden = false
+        defer { dismantleHostedSidebar(window) }
+        vc.setFiles(index)
+        window.contentView?.layoutSubtreeIfNeeded()
+        let table = vc.tableViewForTesting
+        table.layoutSubtreeIfNeeded()
+        XCTAssertNotNil(table.rowView(atRow: 1, makeIfNecessary: false), "rows must exist before the move")
+
+        vc.moveSelectionForTesting(down: true)
+        XCTAssertEqual(vc.selectedIndexForTesting, 1)
+
+        func badgeHidden(_ row: Int) throws -> Bool {
+            let cell = try XCTUnwrap(table.view(atColumn: 0, row: row, makeIfNecessary: false))
+            return try XCTUnwrap(cell.subviews.compactMap { $0 as? KeyBadgeView }.first).isHidden
+        }
+        XCTAssertTrue(try badgeHidden(0), "the old row drops its badge")
+        XCTAssertFalse(try badgeHidden(1), "the new row shows its badge")
+
+        func pillAlpha(_ row: Int) throws -> CGFloat {
+            let rowView = try XCTUnwrap(table.rowView(atRow: row, makeIfNecessary: false))
+            let rep = try XCTUnwrap(rowView.bitmapImageRepForCachingDisplay(in: rowView.bounds))
+            rowView.cacheDisplay(in: rowView.bounds, to: rep)
+            // Left edge, mid-height: inside the pill, clear of the icon and text.
+            return rep.colorAt(x: 4 * Int(rep.size.width > 0 ? CGFloat(rep.pixelsWide) / rep.size.width : 1),
+                               y: rep.pixelsHigh / 2)?.alphaComponent ?? 0
+        }
+        XCTAssertGreaterThan(try pillAlpha(1), 0, "the selected row paints the pill")
+        XCTAssertEqual(try pillAlpha(0), 0, "an unselected row paints nothing")
+    }
+
+    /// A small index filters on the keystroke itself: no debounce between typing and the list.
+    func testTypingFiltersAtOnceOnASmallIndex() {
+        let vc = makeVC()
+        vc.setFiles(index)
+        vc.searchFieldForTesting.stringValue = "intro"
+        vc.controlTextDidChange(Notification(name: NSControl.textDidChangeNotification,
+                                             object: vc.searchFieldForTesting))
+        XCTAssertEqual(vc.visibleResultsForTesting.map(\.name), ["intro.tex"],
+                       "the list must follow the keystroke without waiting")
+    }
+
+    /// The enumeration that refreshes the index on every open usually finds the same files;
+    /// it must not reset a selection the arrows made meanwhile.
+    func testAnUnchangedRefreshKeepsTheSelection() {
+        let vc = makeVC()
+        vc.setFiles(index)
+        vc.moveSelectionForTesting(down: true)
+        vc.moveSelectionForTesting(down: true)
+        vc.setFiles(index)
+        XCTAssertEqual(vc.selectedIndexForTesting, 2)
+        vc.setFiles(Array(index.prefix(3)))
+        XCTAssertEqual(vc.visibleResultsForTesting.count, 3, "a changed index still applies")
+    }
 }

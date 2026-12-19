@@ -14,8 +14,8 @@ final class OutlineToggleTests: XCTestCase {
         return root
     }
 
-    /// `admitShellAction` coalesces same-selector dispatches inside a 0.3s
-    /// window (one key press arrives over several paths); a deliberate second
+    /// `admitShellAction` coalesces same-selector dispatches inside a 0.1s
+    /// window (one key press can arrive over two paths); a deliberate second
     /// toggle in a test must sit outside it.
     private func outlastAdmitWindow() {
         RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.35))

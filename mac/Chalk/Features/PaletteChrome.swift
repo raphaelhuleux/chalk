@@ -70,16 +70,21 @@ final class PaletteRowView: NSTableRowView {
     override var isFlipped: Bool { true }
 
     override var isSelected: Bool {
-        didSet { (subviews.first as? PaletteRowContent)?.setHighlighted(isSelected) }
+        didSet {
+            // Search the subviews: AppKit puts its own separator view ahead of the cell.
+            subviews.lazy.compactMap { $0 as? PaletteRowContent }.first?.setHighlighted(isSelected)
+            needsDisplay = true
+        }
     }
 
-    override func drawBackground(in dirtyRect: NSRect) {}
-
-    override func drawSelection(in dirtyRect: NSRect) {
+    /// The pill is drawn here: with `selectionHighlightStyle = .none` AppKit never calls `drawSelection`.
+    override func drawBackground(in dirtyRect: NSRect) {
         guard isSelected else { return }
         // The table is already inset from the card, so the pill spans the row minus a hair.
         fillChalkPill(.chalkAccentSelection, insetY: 1, radius: ChalkMetrics.paletteRowRadius)
     }
+
+    override func drawSelection(in dirtyRect: NSRect) {}
 
     override func drawSeparator(in dirtyRect: NSRect) {}
 }
@@ -348,6 +353,9 @@ class PaletteListViewController: NSViewController, NSTextFieldDelegate,
     func confirmation(of index: Int, inNewTab: Bool) -> () -> Void { {} }
     /// Drop per-presentation content before a reused instance is re-presented.
     func resetForReuse() {}
+    /// How long typing settles before the filter runs. 0 filters on every keystroke,
+    /// right for any list that filters in well under a frame.
+    var queryDebounce: TimeInterval { 0 }
 
     // MARK: Shared behaviour
 
@@ -455,17 +463,16 @@ class PaletteListViewController: NSViewController, NSTextFieldDelegate,
     }
 
     private func textChanged() {
-        // Debounce burst typing (the filter walks every item on the main thread); clearing
-        // applies at once.
+        // Clearing, and any list cheap enough to need no debounce, apply at once.
         pendingQuery?.cancel()
         let text = frame.searchField.stringValue
-        if text.isEmpty {
-            applyQuery("")
+        if text.isEmpty || queryDebounce <= 0 {
+            applyQuery(text)
             return
         }
         let work = DispatchWorkItem { [weak self] in self?.applyQuery(text) }
         pendingQuery = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.08, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + queryDebounce, execute: work)
     }
 
     @objc private func rowClicked() {

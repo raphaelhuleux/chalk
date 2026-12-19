@@ -163,10 +163,24 @@ public enum Preferences {
     /// re-applies from this notification.
     public static let autoHideChromeDidChange = Notification.Name("chalk.autoHideChromeDidChange")
 
-    /// Bounds for the editor text zoom. The Settings slider spans exactly this.
-    public static let editorFontScaleRange: ClosedRange<Double> = 0.6...2.5
+    /// The editor's body text size at zoom 1.0, in points (a CSS px is one point in the
+    /// webview). Must match `--vscode-editor-font-size` in web/src/chalk-theme.css.
+    public static let editorBaseFontSize = 17.0
 
-    /// Editor text zoom, 1.0 = base 17px (`WebEditorSurface.baseFontSize`). Clamped on write.
+    /// Bounds for the editor text size in whole points. The Settings slider spans exactly this.
+    public static let editorFontPointRange: ClosedRange<Double> = 10...42
+
+    /// `editorFontPointRange` as a zoom factor, the unit `editorFontScale` is stored in.
+    public static let editorFontScaleRange: ClosedRange<Double> =
+        (editorFontPointRange.lowerBound / editorBaseFontSize)...(editorFontPointRange.upperBound / editorBaseFontSize)
+
+    /// The zoom factor `points` away from the current size, snapped to a whole point first so
+    /// a stored fraction (an older 0.1 step) lands back on the point grid.
+    public static func editorFontScale(steppedBy points: Double) -> Double {
+        ((editorFontScale * editorBaseFontSize).rounded() + points) / editorBaseFontSize
+    }
+
+    /// Editor text zoom, 1.0 = `editorBaseFontSize`. Clamped on write.
     public static var editorFontScale: Double {
         get {
             let value = UserDefaults.standard.double(forKey: fontScaleKey)

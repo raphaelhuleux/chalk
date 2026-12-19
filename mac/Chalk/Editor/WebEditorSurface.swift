@@ -148,9 +148,8 @@ final class WebEditorSurface: NSObject, EditorSurface {
     /// Re-sent on `ready`. The page keeps snippets across re-inits, so one send per page
     /// generation is enough.
     private var desiredHsnips: String?
-    private static let baseFontSize = 17.0 // must match chalk-theme.css :root
     private static let fontSizeVariable = "--vscode-editor-font-size"
-    private static func fontSize(scale: Double) -> String { "\(baseFontSize * scale)px" }
+    private static func fontSize(scale: Double) -> String { "\(Preferences.editorBaseFontSize * scale)px" }
 
     #if DEBUG
     /// Surfaces not yet deallocated. Each holds a WebContent process, which `teardown` alone does
