@@ -1,0 +1,199 @@
+{
+  "commands": [
+    {
+      "name": "bold",
+      "languages": [
+        "md",
+        "tex"
+      ]
+    },
+    {
+      "name": "italic",
+      "languages": [
+        "md",
+        "tex"
+      ]
+    },
+    {
+      "name": "inline-math",
+      "languages": [
+        "md",
+        "tex"
+      ]
+    },
+    {
+      "name": "display-math",
+      "languages": [
+        "md",
+        "tex"
+      ]
+    },
+    {
+      "name": "environment",
+      "languages": [
+        "md",
+        "tex"
+      ]
+    },
+    {
+      "name": "body-text",
+      "languages": [
+        "md"
+      ]
+    },
+    {
+      "name": "heading-1",
+      "languages": [
+        "md"
+      ]
+    },
+    {
+      "name": "heading-2",
+      "languages": [
+        "md"
+      ]
+    },
+    {
+      "name": "heading-3",
+      "languages": [
+        "md"
+      ]
+    },
+    {
+      "name": "heading-4",
+      "languages": [
+        "md"
+      ]
+    },
+    {
+      "name": "heading-5",
+      "languages": [
+        "md"
+      ]
+    },
+    {
+      "name": "heading-6",
+      "languages": [
+        "md"
+      ]
+    },
+    {
+      "name": "bullet-list",
+      "languages": [
+        "md"
+      ]
+    },
+    {
+      "name": "numbered-list",
+      "languages": [
+        "md"
+      ]
+    },
+    {
+      "name": "checklist",
+      "languages": [
+        "md"
+      ]
+    },
+    {
+      "name": "toggle-task",
+      "languages": [
+        "md"
+      ]
+    },
+    {
+      "name": "indent",
+      "languages": [
+        "md",
+        "tex"
+      ]
+    },
+    {
+      "name": "outdent",
+      "languages": [
+        "md",
+        "tex"
+      ]
+    },
+    {
+      "name": "move-up",
+      "languages": [
+        "md",
+        "tex"
+      ]
+    },
+    {
+      "name": "move-down",
+      "languages": [
+        "md",
+        "tex"
+      ]
+    },
+    {
+      "name": "fold",
+      "languages": [
+        "md"
+      ]
+    },
+    {
+      "name": "unfold",
+      "languages": [
+        "md"
+      ]
+    },
+    {
+      "name": "unfold-all",
+      "languages": [
+        "md"
+      ]
+    },
+    {
+      "name": "fold-level-1",
+      "languages": [
+        "md"
+      ]
+    },
+    {
+      "name": "fold-level-2",
+      "languages": [
+        "md"
+      ]
+    },
+    {
+      "name": "fold-level-3",
+      "languages": [
+        "md"
+      ]
+    },
+    {
+      "name": "fold-level-4",
+      "languages": [
+        "md"
+      ]
+    },
+    {
+      "name": "fold-level-5",
+      "languages": [
+        "md"
+      ]
+    },
+    {
+      "name": "fold-level-6",
+      "languages": [
+        "md"
+      ]
+    },
+    {
+      "name": "zoom-in",
+      "languages": [
+        "md"
+      ]
+    },
+    {
+      "name": "zoom-out",
+      "languages": [
+        "md"
+      ]
+    }
+  ]
+}

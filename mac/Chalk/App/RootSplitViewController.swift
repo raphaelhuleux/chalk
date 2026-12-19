@@ -954,6 +954,40 @@ final class RootSplitViewController: NSViewController {
         editor.activeSurface?.rejectAiMarks()
     }
 
+    /// The Format menu and View → Folding: the item's `representedObject` is an
+    /// `EditorCommand` raw value. A shortcut pressed while a text field, the sidebar or Settings
+    /// has focus goes back to that responder (⌥↑ in a palette field must still move the caret),
+    /// so `validateMenuItem` keeps the item enabled for it: a greyed item still swallows its key
+    /// equivalent. A focused editor sees its keys before the menu, so otherwise this runs from a
+    /// click or from a key the page left alone.
+    @objc func cmdEditorCommand(_ sender: Any?) {
+        guard let raw = (sender as? NSMenuItem)?.representedObject as? String,
+              let command = EditorCommand(rawValue: raw) else { return }
+        let focused = editorHasKeyFocus
+        switch command.route(keyPress: isKeyEquivalentEvent, editorFocused: focused, language: editor.activeLanguage) {
+        case .handBack:
+            if let event = NSApp.currentEvent { NSApp.keyWindow?.firstResponder?.keyDown(with: event) }
+        case .run:
+            guard let surface = editor.activeSurface else { return }
+            if !focused { surface.focusEditor() }
+            surface.runEditorCommand(command)
+        case .none:
+            break
+        }
+    }
+
+    /// The menu is acting on a key press, not a click.
+    private var isKeyEquivalentEvent: Bool { NSApp.currentEvent?.type == .keyDown }
+
+    /// True when keystrokes go to the active editor: the key window is this one and its first
+    /// responder sits inside the active surface's view.
+    private var editorHasKeyFocus: Bool {
+        guard let window = view.window, window.isKeyWindow,
+              let surfaceView = editor.activeSurface?.view,
+              let responder = window.firstResponder as? NSView else { return false }
+        return responder.isDescendant(of: surfaceView)
+    }
+
     /// One process-wide preference, like the default view mode.
     @objc func cmdToggleAiMarks(_ sender: Any? = nil) {
         Preferences.showAiMarks.toggle()
@@ -1943,6 +1977,10 @@ extension RootSplitViewController: NSMenuItemValidation {
             return editor.groupCount > 1
         case #selector(cmdFocusGroup(_:))?:
             return item.tag >= 1 && item.tag <= editor.groupCount
+        case #selector(cmdEditorCommand(_:))?:
+            guard let raw = item.representedObject as? String, let command = EditorCommand(rawValue: raw) else { return false }
+            return command.route(keyPress: isKeyEquivalentEvent, editorFocused: editorHasKeyFocus,
+                                 language: editor.activeLanguage) != .none
         default:
             break
         }

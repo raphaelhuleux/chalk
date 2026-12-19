@@ -2,6 +2,7 @@ import { EditorView } from '@codemirror/view';
 import { revealJump, revealMargin } from './editor/reveal-jump';
 import { Compartment, StateEffect, Transaction } from '@codemirror/state';
 import { createEditor, type EditorActions, type Language } from './editor/setup';
+import { runEditorCommand } from './editor/editor-commands';
 import { extractOutline, type OutlineItem } from './editor/outline';
 import { documentStats, type DocumentStats } from './editor/doc-stats';
 import type { AssetResolver } from './editor/asset-resolver';
@@ -119,6 +120,10 @@ export interface MountedEditor {
   /** Drop the AI text in the selection (or all of it) and restore what it
    *  deleted. */
   rejectAiMarks(): void;
+  /** Run a named editor command (`EDITOR_COMMANDS`, editor-commands.ts) and
+   *  refocus. False before `init`, for a name this language lacks, or when
+   *  the command found nothing to act on. */
+  runCommand(name: string): boolean;
 }
 
 /**
@@ -482,6 +487,12 @@ export function mountEditor({
     },
     rejectAiMarks(): void {
       if (view) rejectAiMarks(view);
+    },
+    runCommand(name: string): boolean {
+      if (!view) return false;
+      const ran = runEditorCommand(view, currentLanguage, name);
+      view.focus();
+      return ran;
     },
   };
 }

@@ -1,10 +1,13 @@
 import AppKit
+import ChalkKit
 
 /// The main menu, built in code. Every shell command is a nil-target action, so it reaches the
 /// key window's root through the responder chain and greys out when no
 /// editor window is key; New Window and Settings also live on the app
-/// delegate, so they stay enabled with no window open. No Format menu (⌘B is
-/// the editor's), no Spelling submenu, no system Close/Duplicate/Rename.
+/// delegate, so they stay enabled with no window open. Format and View → Folding run
+/// `EditorCommand`s; their shortcuts are the editor's own keys, which a focused editor sees
+/// before the menu (`RootSplitViewController.cmdEditorCommand`). No Spelling submenu, no system
+/// Close/Duplicate/Rename.
 enum MainMenu {
     static func build() -> NSMenu {
         let main = NSMenu()
@@ -55,6 +58,8 @@ enum MainMenu {
         rejectAi.keyEquivalentModifierMask = [.command, .shift]
         main.addItem(submenu(edit, title: "Edit"))
 
+        main.addItem(submenu(formatMenu(), title: "Format"))
+
         let view = NSMenu(title: "View")
         view.addItem(withTitle: "Toggle Sidebar", action: #selector(RootSplitViewController.cmdToggleSidebar(_:)), keyEquivalent: "j")
         view.addItem(withTitle: "Outline", action: #selector(RootSplitViewController.cmdToggleOutline(_:)), keyEquivalent: "p")
@@ -63,6 +68,7 @@ enum MainMenu {
         view.addItem(submenu(editingModeMenu(), title: "Editing Mode"))
         view.addItem(submenu(viewModeMenu(), title: "View Mode"))
         view.addItem(withTitle: "Show AI Marks", action: #selector(RootSplitViewController.cmdToggleAiMarks(_:)), keyEquivalent: "")
+        view.addItem(submenu(foldingMenu(), title: "Folding"))
         view.addItem(.separator())
         view.addItem(withTitle: "Zoom In", action: #selector(RootSplitViewController.cmdZoomIn(_:)), keyEquivalent: "=")
         // ⌘+ (Shift held) is the other common zoom-in chord; it carries "+", which the "=" item never matches.
@@ -105,6 +111,68 @@ enum MainMenu {
         NSApp.helpMenu = help
 
         return main
+    }
+
+    /// Inline marks, headings, lists and structure. The list and heading items are Markdown's;
+    /// `validateMenuItem` greys them in a .tex editor.
+    static func formatMenu() -> NSMenu {
+        let menu = NSMenu(title: "Format")
+        menu.addItem(command("Bold", .bold, "b"))
+        menu.addItem(command("Italic", .italic, "i"))
+        menu.addItem(command("Inline Math", .inlineMath, "e"))
+        menu.addItem(command("Display Math", .displayMath, "e", [.command, .shift]))
+        menu.addItem(command("Environment", .environment, "e", [.command, .option]))
+        menu.addItem(.separator())
+        let headings = NSMenu(title: "Heading")
+        headings.addItem(command("Body Text", .bodyText))
+        for level in 1...6 {
+            if let heading = EditorCommand.heading(level) { headings.addItem(command("Heading \(level)", heading)) }
+        }
+        menu.addItem(submenu(headings, title: "Heading"))
+        menu.addItem(.separator())
+        menu.addItem(command("Bulleted List", .bulletList, "8", [.command, .shift]))
+        menu.addItem(command("Numbered List", .numberedList, "7", [.command, .shift]))
+        menu.addItem(command("Checklist", .checklist, "9", [.command, .shift]))
+        menu.addItem(command("Toggle Checkbox", .toggleTask, "\r"))
+        menu.addItem(.separator())
+        menu.addItem(command("Indent", .indent, "]"))
+        menu.addItem(command("Outdent", .outdent, "["))
+        menu.addItem(command("Move Up", .moveUp, arrow(NSUpArrowFunctionKey), [.option]))
+        menu.addItem(command("Move Down", .moveDown, arrow(NSDownArrowFunctionKey), [.option]))
+        return menu
+    }
+
+    /// Markdown folding and zoom (docs/specs/2026-11-07-markdown-outliner.md).
+    static func foldingMenu() -> NSMenu {
+        let menu = NSMenu(title: "Folding")
+        menu.addItem(command("Fold", .fold, "("))
+        menu.addItem(command("Unfold", .unfold, ")"))
+        menu.addItem(command("Unfold All", .unfoldAll, "0", [.command, .option]))
+        let levels = NSMenu(title: "Fold to Level")
+        for level in 1...6 {
+            if let fold = EditorCommand.foldLevel(level) {
+                levels.addItem(command("Level \(level)", fold, String(level), [.command, .option]))
+            }
+        }
+        menu.addItem(submenu(levels, title: "Fold to Level"))
+        menu.addItem(.separator())
+        menu.addItem(command("Zoom Into Section", .zoomIn, "."))
+        // Escape zooms out in the editor; a bare Escape key equivalent would steal it from every field.
+        menu.addItem(command("Zoom Out of Section", .zoomOut))
+        return menu
+    }
+
+    private static func command(_ title: String, _ command: EditorCommand, _ key: String = "",
+                                _ modifiers: NSEvent.ModifierFlags = [.command]) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: #selector(RootSplitViewController.cmdEditorCommand(_:)),
+                              keyEquivalent: key)
+        item.keyEquivalentModifierMask = modifiers
+        item.representedObject = command.rawValue
+        return item
+    }
+
+    private static func arrow(_ key: Int) -> String {
+        UnicodeScalar(key).map { String(Character($0)) } ?? ""
     }
 
     /// Compile and the PDF. ⌘R and the ⌥⌘ chords are free in editor-core's keymap, so the

@@ -61,6 +61,9 @@ protocol EditorSurface: AnyObject {
     func acceptAiMarks()
     /// Drop that text and restore what it deleted. Not a HostPort message.
     func rejectAiMarks()
+    /// Run a Format or Folding menu command in the editor, which refocuses it. Not a HostPort
+    /// message.
+    func runEditorCommand(_ command: EditorCommand)
 
     // MARK: Shell-owned presentation
     //

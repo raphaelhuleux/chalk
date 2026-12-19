@@ -330,7 +330,7 @@ function buildExtensions(
     mdFoldExtension(),
     mdGuidesExtension(),
     mdZoomExtension(),
-    mdOutlinerKeymap(),
+    mdOutlinerKeymap(isInMathContextMd),
     // Before the tight-bullet Enter (both Prec.highest): Enter on a folded head.
     mdOutlinerPriorityKeymap(isInMathContextMd),
     mdListNewlineKeymap(isInMathContextMd),

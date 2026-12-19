@@ -19,7 +19,9 @@ anything UIKit-free lives in ChalkKit, and the shell's spec chrome tokens are
   (`resolve-asset` and `render-tikz` request/reply, `scroll` telemetry, `outline` pushes for the
   persistent panel, `ai-marks` pushes for `ProvenanceStore`, `command`
   save/toggle-outline/toggle-outline-panel/accept-ai-marks/reject-ai-marks) and the
-  `window.__chalkEditor` bridge (outline access, focus, and
+  `window.__chalkEditor` bridge (outline access, focus, `runCommand` for the
+  Format and Folding menus, whose names are editor-core's `EDITOR_COMMANDS`
+  mirrored by ChalkKit's `EditorCommand`, and
   `setOutlineSubscription`, which turns the `outline` pushes on and off),
   mirrored in [WebEditorSurface.swift](mac/Chalk/Editor/WebEditorSurface.swift).
   - Native transport: `WKScriptMessageHandler` / `evaluateJavaScript`

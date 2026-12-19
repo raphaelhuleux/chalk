@@ -1036,6 +1036,9 @@ final class EditorContainerViewController: NSViewController {
     /// The active tab's surface, for the covers a transition installs over it.
     var activeSurface: EditorSurface? { activeTab?.surface }
 
+    /// The active tab's language, which decides the Format menu's enabled items.
+    var activeLanguage: EditorLanguage? { activeTab?.controller.language }
+
     #if DEBUG
     /// The active web surface, for the debug script's page-side actions and the readers below:
     /// implementation evidence, not part of the `EditorSurface` seam.

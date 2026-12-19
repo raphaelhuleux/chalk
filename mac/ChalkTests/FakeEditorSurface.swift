@@ -52,6 +52,9 @@ final class FakeEditorSurface: EditorSurface {
     func acceptAiMarks() { acceptAiMarksCount += 1 }
     func rejectAiMarks() { rejectAiMarksCount += 1 }
 
+    private(set) var editorCommands: [EditorCommand] = []
+    func runEditorCommand(_ command: EditorCommand) { editorCommands.append(command) }
+
     func initialize(text: String, language: EditorLanguage, editorConfig: JSONValue?, aiMarks: [AiMark]?) {
         send { [weak self] in
             self?.textPushes.append((text, nil, aiMarks))

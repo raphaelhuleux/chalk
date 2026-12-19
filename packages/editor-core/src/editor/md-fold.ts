@@ -16,7 +16,14 @@ import {
   type Transaction,
   type TransactionSpec,
 } from '@codemirror/state';
-import { EditorView, ViewPlugin, keymap, type Command, type ViewUpdate } from '@codemirror/view';
+import {
+  EditorView,
+  ViewPlugin,
+  keymap,
+  type Command,
+  type KeyBinding,
+  type ViewUpdate,
+} from '@codemirror/view';
 import { dispatchVerticalStop, moreWrappedRows, verticalGoalX } from './callout-core';
 import {
   ancestorsAt,
@@ -431,6 +438,20 @@ const foldTheme = EditorView.baseTheme({
   '.cm-md-fold-placeholder:hover': { opacity: 1 },
 });
 
+/**
+ * Mod-( / Mod-): fold / unfold at the caret. Matched on the typed character, so
+ * it is one key where `(` is unshifted (AZERTY). Declined with Shift held: on
+ * US QWERTY that press is Mod-Shift-9, the checklist (md-outliner-keys.ts).
+ */
+const parenFoldKeys: KeyBinding = {
+  any: (view, e) => {
+    if (e.metaKey === e.ctrlKey || e.altKey || e.shiftKey) return false;
+    if (e.key === '(') return foldAtCaret(view);
+    if (e.key === ')') return unfoldCode(view);
+    return false;
+  },
+};
+
 // --- Wiring ------------------------------------------------------------------------------
 
 /** Everything folding needs except the arrow guard, which setup.ts places
@@ -455,6 +476,12 @@ export function mdFoldExtension(): Extension {
     chevronPlugin,
     foldTheme,
     keymap.of([
+      parenFoldKeys,
+      // Hyper + Left / Right: Ctrl-Alt-Meta, with Shift or without as the hyper-key tool sends it.
+      ...['Ctrl-Alt-Meta', 'Ctrl-Alt-Shift-Meta'].flatMap((m) => [
+        { key: `${m}-ArrowLeft`, run: foldAtCaret },
+        { key: `${m}-ArrowRight`, run: unfoldCode },
+      ]),
       { key: 'Mod-Alt-[', run: foldAtCaret },
       { key: 'Mod-Alt-]', run: unfoldCode },
       { key: 'Mod-Alt-0', run: unfoldAll },

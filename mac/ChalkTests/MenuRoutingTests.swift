@@ -38,7 +38,7 @@ final class MenuRoutingTests: XCTestCase {
 
     func testTheMenuIsTheCatalystMenu() throws {
         let main = MainMenu.build()
-        XCTAssertEqual(main.items.map { $0.submenu?.title ?? "" }, ["", "File", "Edit", "View", "Typeset", "Window", "Help"])
+        XCTAssertEqual(main.items.map { $0.submenu?.title ?? "" }, ["", "File", "Edit", "Format", "View", "Typeset", "Window", "Help"])
 
         let file = try submenu(titled: "File", in: main)
         XCTAssertEqual(itemTitles(file), ["New Window", "New", "Quick Open\u{2026}", "Add Folder to Window\u{2026}", "Add Folder to Favorites\u{2026}", "Save", "Close Tab"])
@@ -46,7 +46,7 @@ final class MenuRoutingTests: XCTestCase {
 
         let view = try submenu(titled: "View", in: main)
         XCTAssertEqual(itemTitles(view), ["Toggle Sidebar", "Outline", "Outline Panel", "Editing Mode", "View Mode", "Show AI Marks",
-                                      "Zoom In", "Zoom Out", "Actual Size", "Next Tab", "Previous Tab",
+                                      "Folding", "Zoom In", "Zoom Out", "Actual Size", "Next Tab", "Previous Tab",
                                       "Split Editor Right", "Focus Next Group", "Focus First Group",
                                       "Focus Second Group", "Focus Third Group", "Join All Groups"])
         let modes = try XCTUnwrap(view.items.first { $0.title == "Editing Mode" }?.submenu)
@@ -55,7 +55,13 @@ final class MenuRoutingTests: XCTestCase {
         XCTAssertEqual(itemTitles(viewModes), ["Preview", "Mixed", "Source"])
         XCTAssertEqual(itemTitles(try submenu(titled: "Typeset", in: main)), ["Compile", "PDF Panel", "Show in PDF"])
 
-        XCTAssertNil(main.items.first { $0.submenu?.title == "Format" }, "⌘B stays free for the editor")
+        let format = try submenu(titled: "Format", in: main)
+        XCTAssertEqual(itemTitles(format), ["Bold", "Italic", "Inline Math", "Display Math", "Environment", "Heading",
+                                            "Bulleted List", "Numbered List", "Checklist", "Toggle Checkbox",
+                                            "Indent", "Outdent", "Move Up", "Move Down"])
+        let folding = try XCTUnwrap(view.items.first { $0.title == "Folding" }?.submenu)
+        XCTAssertEqual(itemTitles(folding), ["Fold", "Unfold", "Unfold All", "Fold to Level",
+                                             "Zoom Into Section", "Zoom Out of Section"])
         let app = try XCTUnwrap(main.items.first?.submenu)
         XCTAssertNil(app.items.first { $0.title.contains("Spelling") })
     }
@@ -109,6 +115,43 @@ final class MenuRoutingTests: XCTestCase {
         XCTAssertEqual(try item("PDF Panel").keyEquivalentModifierMask, [.command, .option])
         XCTAssertEqual(try item("Show in PDF").keyEquivalent, "j")
         XCTAssertEqual(try item("Show in PDF").keyEquivalentModifierMask, [.command, .option])
+    }
+
+    /// Every `EditorCommand` has exactly one item, routed to `cmdEditorCommand`, and each item
+    /// shows the key editor-core binds to it (format-shortcuts.ts, md-outliner-keys.ts, md-fold.ts).
+    func testEveryEditorCommandHasOneItemShowingTheEditorsKey() throws {
+        var seen: [EditorCommand: NSMenuItem] = [:]
+        func walk(_ menu: NSMenu) {
+            for item in menu.items {
+                if item.action == #selector(RootSplitViewController.cmdEditorCommand(_:)) {
+                    guard let raw = item.representedObject as? String, let command = EditorCommand(rawValue: raw) else {
+                        return XCTFail("\(item.title) carries no EditorCommand")
+                    }
+                    XCTAssertNil(seen[command], "\(command) has two items")
+                    seen[command] = item
+                }
+                if let submenu = item.submenu { walk(submenu) }
+            }
+        }
+        walk(MainMenu.build())
+        XCTAssertEqual(Set(seen.keys), Set(EditorCommand.allCases))
+        let up = String(Character(UnicodeScalar(NSUpArrowFunctionKey)!))
+        let keys: [(EditorCommand, String, NSEvent.ModifierFlags)] = [
+            (.bold, "b", .command), (.italic, "i", .command), (.inlineMath, "e", .command),
+            (.displayMath, "e", [.command, .shift]), (.environment, "e", [.command, .option]),
+            (.bulletList, "8", [.command, .shift]), (.numberedList, "7", [.command, .shift]),
+            (.checklist, "9", [.command, .shift]), (.toggleTask, "\r", .command),
+            (.indent, "]", .command), (.outdent, "[", .command), (.moveUp, up, .option),
+            (.fold, "(", .command), (.unfold, ")", .command), (.unfoldAll, "0", [.command, .option]),
+            (.foldLevel3, "3", [.command, .option]), (.zoomIn, ".", .command),
+        ]
+        for (command, key, modifiers) in keys {
+            let item = try XCTUnwrap(seen[command])
+            XCTAssertEqual(item.keyEquivalent, key, "\(command)")
+            XCTAssertEqual(item.keyEquivalentModifierMask, modifiers, "\(command)")
+        }
+        // Escape zooms out in the editor; as a key equivalent it would steal Escape from every field.
+        XCTAssertEqual(try XCTUnwrap(seen[.zoomOut]).keyEquivalent, "")
     }
 
     /// A target would pin an item to one window; nil lets the responder chain

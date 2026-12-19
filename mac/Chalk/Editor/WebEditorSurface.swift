@@ -426,6 +426,11 @@ final class WebEditorSurface: NSObject, EditorSurface {
         webView.evaluateJavaScript("window.__chalkEditor?.rejectAiMarks()", completionHandler: nil)
     }
 
+    func runEditorCommand(_ command: EditorCommand) {
+        guard isReady, let name = jsonLiteral(command.rawValue) else { return }
+        evaluate("window.__chalkEditor?.runCommand(\(name))")
+    }
+
     #if DEBUG
     var isOutlineSubscribedForTesting: Bool { desiredOutlineSubscription }
     #endif

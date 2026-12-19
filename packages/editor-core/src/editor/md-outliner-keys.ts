@@ -317,6 +317,71 @@ function setListType(target: ListType): Command {
   };
 }
 
+/**
+ * Format → Heading n (0: body text): the selected lines become ATX headings of
+ * that level, losing any list marker or other `#`s. When every line already is
+ * that level, they go back to body text. A caret on a blank line gets the
+ * marker, so the heading can be typed after it.
+ */
+function setHeadingLevel(level: number): Command {
+  return (view) => {
+    const { state } = view;
+    const caret = caretLine(state);
+    let lines = selectedLines(state);
+    const blankCaret =
+      !lines.length &&
+      state.selection.main.empty &&
+      caret.text.trim() === '' &&
+      !inCodeOrFrontmatter(state, caret.from);
+    if (blankCaret) lines = [caret.number];
+    if (!lines.length) return false;
+    const levelOf = (n: number) => /^ {0,3}(#{1,6})(?:[ \t]+|$)/.exec(state.doc.line(n).text)?.[1].length ?? 0;
+    const target = level > 0 && lines.every((n) => levelOf(n) === level) ? 0 : level;
+    const insert = target ? `${'#'.repeat(target)} ` : '';
+    const changes: ChangeSpec[] = lines.map((n) => {
+      const line = state.doc.line(n);
+      const item = listItemAt(state, n);
+      const mark = ATX_MARK_RE.exec(line.text)?.[0].length ?? 0;
+      const prefix = item ? item.bodyOffset : mark || leadingWhitespace(line.text).length;
+      return { from: line.from, to: line.from + prefix, insert };
+    });
+    const changeSet = state.changes(changes);
+    view.dispatch({
+      changes: changeSet,
+      // A caret at the line start would map to before the new marker.
+      selection: blankCaret ? EditorSelection.cursor(caret.from + insert.length) : undefined,
+      effects: keepFolds(state, changeSet),
+      userEvent: 'input.heading',
+      scrollIntoView: true,
+    });
+    return true;
+  };
+}
+
+/** Mod-] / Mod-[: a list item with its subtree, else a heading with its
+ *  section (what Tab does); falls through to the stock line indent. */
+function shiftStructure(isInMath: MathContext, dir: 1 | -1): Command {
+  return (view) => mdListIndentRun(view, isInMath, dir) || shiftHeading(isInMath, dir)(view);
+}
+
+/** Structural commands by name, for the host's Format menu
+ *  (editor-commands.ts). Each returns false where its construct is absent. */
+export function mdOutlinerCommands(isInMath: MathContext): Record<string, Command> {
+  const commands: Record<string, Command> = {
+    'body-text': setHeadingLevel(0),
+    'bullet-list': setListType('bullet'),
+    'numbered-list': setListType('ordered'),
+    checklist: setListType('task'),
+    'toggle-task': toggleTask,
+    indent: shiftStructure(isInMath, 1),
+    outdent: shiftStructure(isInMath, -1),
+    'move-up': moveSubtree(-1),
+    'move-down': moveSubtree(1),
+  };
+  for (let n = 1; n <= 6; n++) commands[`heading-${n}`] = setHeadingLevel(n);
+  return commands;
+}
+
 // --- Wiring -------------------------------------------------------------------------
 
 /** Above markdown()'s Prec.high Enter / Backspace and the tight-bullet Enter. */
@@ -331,9 +396,11 @@ export function mdOutlinerPriorityKeymap(isInMath: MathContext): Extension {
 
 /** Structural keys, Prec.high so they beat `defaultKeymap`'s line moves and
  *  `insertBlankLine` wherever setup.ts lists them. */
-export function mdOutlinerKeymap(): Extension {
+export function mdOutlinerKeymap(isInMath: MathContext): Extension {
   return Prec.high(
     keymap.of([
+      { key: 'Mod-]', run: shiftStructure(isInMath, 1) },
+      { key: 'Mod-[', run: shiftStructure(isInMath, -1) },
       { key: 'Alt-ArrowUp', run: moveSubtree(-1) },
       { key: 'Alt-ArrowDown', run: moveSubtree(1) },
       { key: 'Mod-Enter', run: toggleTask },

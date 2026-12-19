@@ -22,6 +22,7 @@ interface Mods {
   shift?: boolean;
   alt?: boolean;
   mod?: boolean;
+  meta?: boolean;
   keyCode?: number;
 }
 
@@ -33,6 +34,7 @@ function press(view: EditorView, key: string, m: Mods = {}): string {
       shiftKey: !!m.shift,
       altKey: !!m.alt,
       ctrlKey: !!m.mod,
+      metaKey: !!m.meta,
       bubbles: true,
       cancelable: true,
     }),
@@ -140,6 +142,67 @@ describe('folding', () => {
     caret(view, 1);
     expect(press(view, 'Enter')).toBe('1. a\n    - a1\n2. \n3. b');
     expect(folds(view)).toEqual(['1-2']);
+  });
+});
+
+describe('Mod-( / Mod-) fold and unfold', () => {
+  const doc = '# A\ntext\n- a\n    - a1\n    - a2\n- b';
+
+  it('folds and unfolds by the typed character (AZERTY: one key, no Shift)', () => {
+    const view = mdView(doc);
+    caret(view, 3);
+    press(view, '(', { mod: true, keyCode: 53 });
+    expect(folds(view)).toEqual(['3-5']);
+    press(view, ')', { mod: true, keyCode: 189 });
+    expect(folds(view)).toEqual([]);
+  });
+
+  it('leaves Mod-Shift-9 to the checklist (US QWERTY types `(` with Shift)', () => {
+    const view = mdView(doc);
+    caret(view, 3);
+    expect(press(view, '(', { mod: true, shift: true, keyCode: 57 })).toContain('- [ ] a');
+    expect(folds(view)).toEqual([]);
+  });
+
+  it('hyper + Left / Right fold and unfold, with Shift or without', () => {
+    for (const shift of [true, false]) {
+      const view = mdView(doc);
+      caret(view, 3);
+      const hyper = { mod: true, alt: true, meta: true, shift };
+      press(view, 'ArrowLeft', hyper);
+      expect(folds(view)).toEqual(['3-5']);
+      press(view, 'ArrowRight', hyper);
+      expect(folds(view)).toEqual([]);
+      destroyViews();
+    }
+  });
+
+  it('ignores the chord with Alt held', () => {
+    const view = mdView(doc);
+    caret(view, 3);
+    press(view, '(', { mod: true, alt: true, keyCode: 53 });
+    expect(folds(view)).toEqual([]);
+  });
+});
+
+describe('Mod-] / Mod-[ indent structurally', () => {
+  it('moves a bullet with its subtree', () => {
+    const view = mdView('- a\n- b\n    - b1');
+    caret(view, 2);
+    expect(press(view, ']', { mod: true })).toBe('- a\n    - b\n        - b1');
+    expect(press(view, '[', { mod: true })).toBe('- a\n- b\n    - b1');
+  });
+
+  it('demotes a heading with its section', () => {
+    const view = mdView('# A\n## B\ntext');
+    caret(view, 1);
+    expect(press(view, ']', { mod: true })).toBe('## A\n### B\ntext');
+  });
+
+  it('falls through to the plain line indent on a paragraph', () => {
+    const view = mdView('text');
+    caret(view, 1);
+    expect(press(view, ']', { mod: true })).not.toBe('text');
   });
 });
 

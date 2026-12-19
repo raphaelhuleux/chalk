@@ -270,6 +270,30 @@
       },
       {
         "command": "chalk.editorHandledKey",
+        "key": "ctrl+alt+meta+left",
+        "mac": "ctrl+alt+cmd+left",
+        "when": "(activeCustomEditorId == chalk.markdownEditor) && editorAreaFocus"
+      },
+      {
+        "command": "chalk.editorHandledKey",
+        "key": "ctrl+alt+meta+right",
+        "mac": "ctrl+alt+cmd+right",
+        "when": "(activeCustomEditorId == chalk.markdownEditor) && editorAreaFocus"
+      },
+      {
+        "command": "chalk.editorHandledKey",
+        "key": "ctrl+alt+shift+meta+left",
+        "mac": "ctrl+alt+shift+cmd+left",
+        "when": "(activeCustomEditorId == chalk.markdownEditor) && editorAreaFocus"
+      },
+      {
+        "command": "chalk.editorHandledKey",
+        "key": "ctrl+alt+shift+meta+right",
+        "mac": "ctrl+alt+shift+cmd+right",
+        "when": "(activeCustomEditorId == chalk.markdownEditor) && editorAreaFocus"
+      },
+      {
+        "command": "chalk.editorHandledKey",
         "key": "alt+up",
         "when": "(activeCustomEditorId == chalk.texEditor || activeCustomEditorId == chalk.markdownEditor) && editorAreaFocus"
       },

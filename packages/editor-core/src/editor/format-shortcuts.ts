@@ -83,9 +83,6 @@ const wrapEnvironment: Command = (view) => {
   return insertSnippetBody(view, from, to, `\\begin{$1}\n${body}\n\\end{$1}${empty ? '' : '$0'}`);
 };
 
-// Prec.high: defaultKeymap's Mod-i (selectParentSyntax) succeeds wherever a
-// parse tree exists, so it would swallow Cmd+I in markdown.
-
 /** The `*` run around `from..to` (counting any `*` at the range's own edges):
  *  the shorter of the runs on either side of the text it wraps. */
 function starRun(state: EditorState, from: number, to: number): number {
@@ -101,25 +98,42 @@ function starRun(state: EditorState, from: number, to: number): number {
   return Math.min(left, right);
 }
 
+/** Wrap commands by name: the keymaps below and the host's Format menu
+ *  (editor-commands.ts) run the same functions. */
+export type FormatCommandName = 'bold' | 'italic' | 'inline-math' | 'display-math' | 'environment';
+
 /** Markdown: `**bold**` / `*italic*`. A run of 1 or 3 `*` is italic and 2 or
  *  3 is bold, so the inner `*` of `**word**` doesn't read as italic. */
-export const mdFormatKeymap = Prec.high(
-  keymap.of([
-    { key: 'Mod-b', run: wrapCommand('**', '**', (s, f, t) => starRun(s, f, t) >= 2) },
-    { key: 'Mod-i', run: wrapCommand('*', '*', (s, f, t) => starRun(s, f, t) % 2 === 1) },
-    { key: 'Mod-e', run: wrapCommand('$', '$') },
-    { key: 'Mod-Shift-e', run: wrapCommand('$$\n', '\n$$') },
-    { key: 'Mod-Alt-e', run: wrapEnvironment },
-  ]),
-);
+export const mdFormatCommands: Record<FormatCommandName, Command> = {
+  bold: wrapCommand('**', '**', (s, f, t) => starRun(s, f, t) >= 2),
+  italic: wrapCommand('*', '*', (s, f, t) => starRun(s, f, t) % 2 === 1),
+  'inline-math': wrapCommand('$', '$'),
+  'display-math': wrapCommand('$$\n', '\n$$'),
+  environment: wrapEnvironment,
+};
 
 /** LaTeX: `\textbf{bold}` / `\textit{italic}`. */
-export const texFormatKeymap = Prec.high(
-  keymap.of([
-    { key: 'Mod-b', run: wrapCommand('\\textbf{', '}') },
-    { key: 'Mod-i', run: wrapCommand('\\textit{', '}') },
-    { key: 'Mod-e', run: wrapCommand('$', '$') },
-    { key: 'Mod-Shift-e', run: wrapCommand('\\[\n', '\n\\]') },
-    { key: 'Mod-Alt-e', run: wrapEnvironment },
-  ]),
-);
+export const texFormatCommands: Record<FormatCommandName, Command> = {
+  bold: wrapCommand('\\textbf{', '}'),
+  italic: wrapCommand('\\textit{', '}'),
+  'inline-math': wrapCommand('$', '$'),
+  'display-math': wrapCommand('\\[\n', '\n\\]'),
+  environment: wrapEnvironment,
+};
+
+// Prec.high: defaultKeymap's Mod-i (selectParentSyntax) succeeds wherever a
+// parse tree exists, so it would swallow Cmd+I in markdown.
+function formatKeymap(c: Record<FormatCommandName, Command>) {
+  return Prec.high(
+    keymap.of([
+      { key: 'Mod-b', run: c.bold },
+      { key: 'Mod-i', run: c.italic },
+      { key: 'Mod-e', run: c['inline-math'] },
+      { key: 'Mod-Shift-e', run: c['display-math'] },
+      { key: 'Mod-Alt-e', run: c.environment },
+    ]),
+  );
+}
+
+export const mdFormatKeymap = formatKeymap(mdFormatCommands);
+export const texFormatKeymap = formatKeymap(texFormatCommands);

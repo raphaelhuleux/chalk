@@ -65,6 +65,9 @@ interface ChalkEditorBridge {
   /** Drop the AI text in the selection (or all of it), restoring what it
    *  deleted. */
   rejectAiMarks(): void;
+  /** The Format and Folding menus: an `EDITOR_COMMANDS` name, mirrored by
+   *  Swift's `EditorCommand`. */
+  runCommand(name: string): boolean;
 }
 
 declare global {
@@ -277,6 +280,7 @@ function boot(): void {
     },
     acceptAiMarks: () => editor.acceptAiMarks(),
     rejectAiMarks: () => editor.rejectAiMarks(),
+    runCommand: (name: string) => editor.runCommand(name),
   };
 
   // The focused WKWebView claims key equivalents before the menu and hands back
@@ -304,7 +308,8 @@ function boot(): void {
       const command = e.metaKey && !e.shiftKey ? META_COMMANDS.get(e.key) : undefined;
       if (command) {
         e.preventDefault();
-        postCommand(command);
+        // These are toggles: a held key's auto-repeat would flicker the palette or panel.
+        if (!e.repeat) postCommand(command);
       }
     },
     true,
